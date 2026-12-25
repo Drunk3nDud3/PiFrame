@@ -3,7 +3,7 @@ const csrf=document.querySelector('meta[name=csrf]').content;
 const preview=document.getElementById("preview-image"),empty=document.getElementById("preview-empty");
 const display=document.getElementById("display"),play=document.getElementById("play");
 function apply(s){
- state=s;document.getElementById("favorite").textContent=s.favorite?"★ Favorit entfernen":"☆ Favorit hinzufügen";document.getElementById("favorite").disabled=!s.current;document.getElementById("favorites-only").checked=s.settings.favorites_only;document.getElementById("photo-count").textContent=s.count;
+ state=s;document.getElementById("schedule-status").textContent=s.schedule_override?"Zeitplan manuell übersteuert":s.schedule_enabled?"Zeitplan aktiv":"";document.getElementById("favorite").textContent=s.favorite?"★ Favorit entfernen":"☆ Favorit hinzufügen";document.getElementById("favorite").disabled=!s.current;document.getElementById("favorites-only").checked=s.settings.favorites_only;document.getElementById("photo-count").textContent=s.count;
  document.getElementById("scan-state").textContent=({idle:"Bereit",running:"Läuft",ready:"Aktuell",error:"Verbindungsfehler"})[s.scan.state]||s.scan.state;
  document.getElementById("scan-detail").textContent=s.scan.message||"";
  display.textContent=s.display?"Anzeige ausschalten":"Anzeige einschalten";

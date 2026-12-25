@@ -2,7 +2,7 @@
 
 A self-hosted digital network photo frame for Raspberry Pi, designed to be managed entirely through a responsive web interface. PiFrame is intended to run locally without a mandatory cloud account or subscription.
 
-**Project status:** 0.1.0-alpha.2 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
+**Project status:** 0.1.0-alpha.3 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
 
 ## Try the development snapshot
 
@@ -20,7 +20,7 @@ Open `http://127.0.0.1:8080/`, enter the one-time setup code and create an admin
 
 For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer is `sudo bash install.sh` (backend) or `sudo bash install.sh --kiosk-lite` (experimental lightweight SDL viewer without Chromium, recommended for older Pi models) or `sudo bash install.sh --kiosk` (experimental Cage/Chromium kiosk on tty1). Run only on a fresh test system after reviewing the script. It does not update or replace an existing installation. No automatic release updater is available yet. The optional kiosk service has not been tested on physical Pi hardware. A trusted local network is required; do not make port 8080 public. For remote administration over untrusted networks use a VPN/HTTPS setup instead. Keep NAS and MQTT access restricted to the minimum required privileges.
 
-### Implemented in alpha.2
+### Implemented in alpha.3
 
 - One-time setup and authenticated web administration, CSRF protection.
 - Up to 32 independently named read-only local/SMB sources, each with its own server, share, subfolder and account, connection test, activation toggle and recursive background index. Select any combination of active sources in the dashboard. A failed scan of one source does not discard other sources' index or the last completed index of the failed source.
@@ -31,9 +31,13 @@ For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer 
 - Optional MQTT discovery for display, playback, overlay, interval, next/previous and re-index commands. Album/metadata broadcasting is intentionally omitted in alpha. MQTT has been unit-tested with mocks, not a live Home Assistant instance.
 - Low-resource defaults: 1280×720 (or portrait equivalent), 32 MB bounded cache, prefetch off, hourly background scan, reduced-size JPEG decoding, disk-staged file index, compact playlist IDs and paginated gallery. Select 720p, 1080p or 1440p profiles in the web menu. Large non-JPEG inputs are bounded more strictly in economy mode.
 - Native SDL viewer with frame polling, display only redrawn on changes, no Chromium process. The optional local color emoji font provides flags; without it the ISO code is shown.
+- Weekly display schedule with timezone, overnight intervals, independent weekdays and manual override until the next scheduled state transition. The display is blanked in software; HDMI standby is not yet implemented.
+- Named display profiles (up to 24): snapshot and restore playback, source selection, favorites and overlay appearance.
+- System menu with available disk space, temperature where supported, index count and load average; manual stable-release lookup and signed offline package verification.
+- Portable JSON backup/restore for source definitions, playback settings, schedules, profiles, favorites and manual metadata. Passwords, session/kiosk secrets, MQTT credentials and photographs are deliberately excluded. Restored SMB sources without matching existing credentials are disabled until re-enrolled.
 - Initial installer and systemd service templates; automated tests via `python -m unittest discover -s tests -v`.
 
-The UI is German in alpha. English translations, HEIC/video, scheduling, physical display power, signed updates/rollback and full ARM32/ARM64 hardware validation remain planned. Fifteen backend/SDL dummy-display tests passed locally. Browser screenshots, real NAS/MQTT, native HDMI and hardware acceptance tests are still pending. Raspberry Pi 3-class / 1 GB is the initial low-power target; Pi Zero 2 W and other 512 MB systems are experimental, and original ARMv6 Pi/Zero compatibility is not promised.
+The UI is German in alpha. English translations, HEIC/video, physical display power, automatic signed update activation/rollback and full ARM32/ARM64 hardware validation remain planned. Twenty-three backend/SDL dummy-display tests passed locally. Browser screenshots, real NAS/MQTT, native HDMI and hardware acceptance tests are still pending. Raspberry Pi 3-class / 1 GB is the initial low-power target; Pi Zero 2 W and other 512 MB systems are experimental, and original ARMv6 Pi/Zero compatibility is not promised.
 
 ## Planned features and long-term scope
 
@@ -67,6 +71,18 @@ The UI is German in alpha. English translations, HEIC/video, scheduling, physica
 - Buttons for next/previous photo and synchronization.
 - Sensors for online status, system health and currently displayed photo (photo metadata sharing opt-in).
 - Core playback will continue if Home Assistant or the MQTT broker is unavailable.
+
+## Signing update packages (maintainers, verification only)
+
+The signed-package implementation in alpha.3 verifies a manifest and every payload file without extracting or executing the archive. It rejects unsigned, tampered, non-newer and unsafe-path archives. No update activation or automatic rollback exists yet. The public verification key is read from the administrator-managed `/etc/piframe/update-public-key.pem` (or an explicit `PIFRAME_UPDATE_KEY` deployment environment setting), never from the uploaded package. Keep the corresponding Ed25519 private key offline; no release signing key has been generated or published for this project.
+
+A maintainer with an existing trusted Ed25519 PEM private key can build a source-only update bundle:
+
+```sh
+python tools/build_release.py --private-key /secure/path/release-key.pem --output PiFrame-update.zip
+```
+
+Upload it in System → Signiertes Offline-Update prüfen on a test Pi configured with the matching trusted public key. Verification does not install code. Signed dependency bundles, atomic activation, health checks and rollback still need implementation and physical-device tests. Never publish private signing keys, personal device configuration, or backups.
 
 ## Proposed architecture
 
@@ -119,9 +135,10 @@ Ease of use is a release requirement, not an optional feature.
 - [ ] Add privacy-preserving optional reverse geocoding.
 - [x] Add authenticated, read-only SMB indexing and on-demand photo playback with bounded optional cache.
 - [ ] Improve offline playback selection and NAS resilience on hardware.
-- [ ] Add display scheduling and profile management.
+- [x] Add weekly software display scheduling and named profile management. Physical HDMI control still pending.
 - [x] Add initial MQTT integration and Home Assistant discovery; real broker integration tests pending.
-- [ ] Add installer, backup/restore, updates and automated tests.
+- [x] Add experimental installer, portable backup/restore, update discovery and signed archive verification, and automated tests.
+- [ ] Implement and test signed release installation, health checks and rollback.
 - [ ] Test on real Raspberry Pi hardware and publish the first release.
 
 ## Deutsch

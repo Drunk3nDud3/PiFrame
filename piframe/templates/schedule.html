@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Zeitplan · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Automatisierung</p><h1>Zeitplan</h1></div></div>
+<section class="card narrow">
+<p>Der Wochenplan steuert die Bildanzeige automatisch. Außerhalb der Zeiten wird die Anzeige schwarz und die Diashow pausiert. Das Display selbst benötigt für echtes Abschalten später eine passende Hardwaresteuerung.</p>
+{% if state.schedule_override %}<p class="notice">Manuelle Übersteuerung aktiv bis zum nächsten geplanten Wechsel.</p>
+<form method="post" action="{{ url_for('schedule_resume') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="secondary">Zeitplan jetzt wieder anwenden</button></form>{% endif %}
+<form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<label class="check"><input type="checkbox" name="enabled" {% if value.enabled %}checked{% endif %}>Wochenplan aktivieren</label>
+<label>Zeitzone<input name="timezone" value="{{ value.timezone }}" placeholder="Europe/Berlin" required></label>
+<table class="schedule-table"><thead><tr><th>Aktiv</th><th>Tag</th><th>Von</th><th>Bis</th></tr></thead><tbody>
+{% for i,name in days %}{% set d=value.days[i|string] %}<tr>
+<td><input aria-label="{{ name }} aktiv" type="checkbox" name="day_{{ i }}" {% if d.enabled %}checked{% endif %}></td><td>{{ name }}</td>
+<td><input aria-label="{{ name }} Start" type="time" name="start_{{ i }}" value="{{ d.start }}" required></td>
+<td><input aria-label="{{ name }} Ende" type="time" name="end_{{ i }}" value="{{ d.end }}" required></td></tr>{% endfor %}
+</tbody></table>
+<p class="muted">Ende vor Start = über Mitternacht. Gleiche Uhrzeiten = ganztägig. Sommer- und Winterzeit richten sich nach der Zeitzone.</p>
+<button>Zeitplan speichern</button></form></section>
+{% endblock %}

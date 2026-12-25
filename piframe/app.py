@@ -1,7 +1,9 @@
 import hmac
+import io
 import logging
 import os
 import secrets
+import shutil
 import time
 from datetime import timedelta
 from functools import wraps
@@ -9,7 +11,7 @@ from pathlib import Path
 from threading import Lock
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
-                   session, url_for, Response)
+                   session, url_for, Response, send_file)
 from werkzeug.security import generate_password_hash, check_password_hash
 import pycountry
 import re
@@ -18,6 +20,7 @@ from . import __version__
 from .engine import Engine
 from .source import validate_source, identity
 from .store import Store
+from . import schedule, profiles, backup, update
 
 log = logging.getLogger(__name__)
 FIELDS = {"source":"Quellenname", "title":"Bildtitel", "folder":"Ordnername", "country":"Land", "place":"Aufnahmeort",
@@ -83,6 +86,8 @@ def create_app(base=None, start_worker=False):
     @app.before_request
     def protect():
         if request.method=="POST":
+            if request.path=="/system/restore":request.max_content_length=backup.MAX_BACKUP+64*1024
+            if request.path=="/system/verify-update":request.max_content_length=update.MAX_ARCHIVE+64*1024
             token=request.headers.get("X-CSRF-Token") or request.form.get("csrf","")
             if not hmac.compare_digest(str(session.get("csrf","")),token) or not session.get("csrf"):
                 abort(403)
@@ -287,6 +292,117 @@ def create_app(base=None, start_worker=False):
                 flash("Bildinformationen gespeichert.","success")
                 return redirect(url_for("photo",ident=ident))
         return render_template("photo.html",p=p)
+
+    @app.route("/schedule",methods=["GET","POST"])
+    @admin_required
+    def schedule_settings():
+        value=store.config()["schedule"]
+        if request.method=="POST":
+            try:
+                f=request.form
+                value=schedule.validate({"enabled":f.get("enabled")=="on","timezone":f.get("timezone",""),
+                    "days":{str(i):{"enabled":f.get(f"day_{i}")=="on","start":f.get(f"start_{i}"),"end":f.get(f"end_{i}")} for i in range(7)}})
+                with engine.lock:
+                    store.change("schedule",value)
+                    engine.schedule_key=None;engine.update_display()
+                flash("Zeitsteuerung gespeichert.","success")
+                return redirect(url_for("schedule_settings"))
+            except ValueError:flash("Bitte Zeitzone und Uhrzeiten prüfen.","error")
+        return render_template("schedule.html",value=value,days=enumerate(schedule.DAY_NAMES),state=engine.state())
+
+    @app.post("/schedule/resume")
+    @admin_required
+    def schedule_resume():
+        engine.control("schedule_resume")
+        flash("Automatik wieder aktiviert.","success")
+        return redirect(url_for("schedule_settings"))
+
+    @app.route("/profiles",methods=["GET","POST"])
+    @admin_required
+    def profile_settings():
+        if request.method=="POST":
+            try:
+                f=request.form;action=f.get("action")
+                with engine.lock:
+                    cfg=store.config()
+                    if action=="save":
+                        name=f.get("name","").strip()
+                        new=profiles.snapshot(name,cfg["settings"])
+                        # A matching name is deliberately replaced by current settings.
+                        rows=[p for p in cfg["profiles"] if p["name"].casefold()!=name.casefold()]
+                        store.change("profiles",profiles.validate_list([*rows,new]))
+                    elif action=="apply":
+                        engine.control("profile",f.get("profile"))
+                    elif action=="delete":
+                        store.change("profiles",[p for p in cfg["profiles"] if p["id"]!=f.get("profile")])
+                    else:raise ValueError("Invalid action")
+                flash("Anzeigeprofile aktualisiert.","success")
+                return redirect(url_for("profile_settings"))
+            except ValueError:flash("Profil konnte nicht gespeichert werden. Maximal 24 Profile.","error")
+        return render_template("profiles.html",profiles=store.config()["profiles"])
+
+    @app.get("/system")
+    @admin_required
+    def system_settings():
+        key=Path(os.getenv("PIFRAME_UPDATE_KEY","/etc/piframe/update-public-key.pem"))
+        usage=shutil.disk_usage(store.base)
+        try:
+            temp=round(int(Path("/sys/class/thermal/thermal_zone0/temp").read_text().strip())/1000,1)
+        except (OSError,ValueError):temp=None
+        try:load=round(os.getloadavg()[0],2)
+        except OSError:load=None
+        stats={"free_gb":round(usage.free/1024**3,1),"used_gb":round(usage.used/1024**3,1),
+               "temp":temp,"load":load,"indexed":store.count()}
+        return render_template("system.html",status=store.config()["update_check"],stats=stats,
+                               key_ready=key.is_file(),release_page=update.RELEASE_PAGE)
+
+    @app.post("/system/backup")
+    @admin_required
+    def system_backup():
+        with engine.lock:data=backup.encode(store)
+        if len(data)>backup.MAX_BACKUP:
+            flash("Sicherung überschreitet die unterstützte Größe.","error");return redirect(url_for("system_settings"))
+        return send_file(io.BytesIO(data),mimetype="application/json",as_attachment=True,download_name="PiFrame-backup.json")
+
+    @app.post("/system/restore")
+    @admin_required
+    def system_restore():
+        try:
+            if request.form.get("confirm")!="on":raise ValueError("Restore not confirmed")
+            upload=request.files.get("backup")
+            if upload is None:raise ValueError("Missing backup")
+            parsed=backup.load(upload.read(backup.MAX_BACKUP+1))
+            with engine.lock:
+                missing=backup.restore(store,parsed)
+                engine.schedule_key=None
+                engine.request_rescan()
+            flash(f"Sicherung eingespielt. {missing} NAS-Quellen benötigen ggf. eine neue Anmeldung. Die Originalfotos wurden nicht verändert.","success")
+        except Exception as exc:
+            log.warning("Backup restore failed (%s)",type(exc).__name__)
+            flash("Sicherung konnte nicht eingespielt werden. Prüfe Datei und Bestätigung.","error")
+        return redirect(url_for("system_settings"))
+
+    @app.post("/system/check-update")
+    @admin_required
+    def system_check_update():
+        store.change("update_check",update.check_release(__version__))
+        return redirect(url_for("system_settings"))
+
+    @app.post("/system/verify-update")
+    @admin_required
+    def system_verify_update():
+        try:
+            key=Path(os.getenv("PIFRAME_UPDATE_KEY","/etc/piframe/update-public-key.pem"))
+            # Never accept a key from the uploaded archive or from the web form.
+            if not key.is_file() or key.stat().st_size>64*1024:raise ValueError("Missing trusted signing key")
+            upload=request.files.get("bundle")
+            if upload is None:raise ValueError("Missing update")
+            result=update.verify_bundle(upload.stream,key.read_bytes(),__version__)
+            flash(f"Signatur und {result['files']} Dateiprüfsummen für {result['version']} gültig. Paket wurde nicht installiert.","success")
+        except Exception as exc:
+            log.warning("Update verification failed (%s)",type(exc).__name__)
+            flash("Updatepaket abgelehnt: fehlender Vertrauensschlüssel, ungültige Signatur, Datei oder Version.","error")
+        return redirect(url_for("system_settings"))
 
     @app.route("/integration",methods=["GET","POST"])
     @admin_required

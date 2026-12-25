@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import tempfile
 import threading
+from .schedule import DEFAULT_SCHEDULE
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -19,6 +20,8 @@ DEFAULT = {
     "mqtt": {"enabled": False, "host": "", "port": 1883, "username": "",
              "password": "", "tls": False, "name": "PiFrame"},
     "password_hash": "",
+    "schedule": DEFAULT_SCHEDULE,
+    "profiles": [],
 }
 
 def atomic_json(path, value):
@@ -80,6 +83,9 @@ class Store:
             mtime = self.config_path.stat().st_mtime_ns
             if self._config_cache is None or self._config_mtime != mtime:
                 cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
+                cfg.setdefault("schedule",copy.deepcopy(DEFAULT_SCHEDULE))
+                cfg.setdefault("profiles",[])
+                cfg.setdefault("update_check",{})
                 for key in ("settings", "mqtt"):
                     cfg[key] = {**DEFAULT[key], **cfg.get(key, {})}
                 if "sources" not in cfg:
@@ -101,6 +107,14 @@ class Store:
             cfg.pop("source",None)
             atomic_json(self.config_path, cfg)
             self._config_cache = None
+
+    def change_many(self, values):
+        with self.lock:
+            cfg=self.config()
+            cfg.update(values)
+            cfg.pop("source",None)
+            atomic_json(self.config_path,cfg)
+            self._config_cache=None
 
     def enroll(self, token, password_hash):
         with self.lock:

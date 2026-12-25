@@ -10,6 +10,8 @@ import threading
 import time
 
 from .metadata import render, overlay
+from .schedule import allowed
+from .profiles import apply as apply_profile
 from .source import Source, MAX_FILES, identity
 
 log=logging.getLogger(__name__)
@@ -23,6 +25,8 @@ class Engine:
         self.scan_status={"state":"idle","count":store.count(),"message":""}
         self.source_status={}
         self.playing=True;self.display=True
+        self.manual_display=True;self.schedule_override=None
+        self.schedule_key=None;self.schedule_allowed=None
         self.playlist=[];self.index=0;self.playlist_key=None
         self.changed=time.monotonic()
         self.closed=threading.Event();self.wake=threading.Event()
@@ -125,9 +129,22 @@ class Engine:
                  "status":self.source_status.get(s["id"],{"state":"idle","count":self.store.count([identity(s)])})}
                 for s in cfg["sources"]]
 
+    def update_display(self,now=None):
+        rule=self.store.config()["schedule"]
+        target=allowed(rule,now)
+        key=json.dumps(rule,sort_keys=True)
+        if key!=self.schedule_key or target!=self.schedule_allowed:
+            self.schedule_override=None
+            self.schedule_key=key;self.schedule_allowed=target
+        previous=self.display
+        self.display=(target if self.schedule_override is None else self.schedule_override) if rule["enabled"] else self.manual_display
+        if previous!=self.display:self.changed=time.monotonic()
+        return rule["enabled"]
+
     def state(self):
         with self.lock:
             settings=self._refresh()
+            schedule_enabled=self.update_display()
             if self.display and self.playing and self.playlist and time.monotonic()-self.changed>=settings["interval"]:
                 self.index=(self.index+1)%len(self.playlist);self.changed=time.monotonic()
             current=self.playlist[self.index] if self.playlist else None
@@ -136,6 +153,7 @@ class Engine:
                 photo["source_name"]=next((s["name"] for s in self.sources() if identity(s)==photo["source"]),"")
             next_id=self.playlist[(self.index+1)%len(self.playlist)] if self.playlist else None
             return {"display":self.display,"playing":self.playing,"count":len(self.playlist),
+                    "schedule_enabled":schedule_enabled,"schedule_override":self.schedule_override is not None,
                     "current":photo["id"] if photo else None,"next":next_id,
                     "favorite":bool(photo and photo["favorite"]),
                     "overlay":overlay(photo,settings),"settings":settings,
@@ -149,9 +167,17 @@ class Engine:
                     self.index=(self.index+(1 if action=="next" else -1))%len(self.playlist)
                     self.changed=time.monotonic()
             elif action=="display" and isinstance(value,bool):
+                if self.update_display():self.schedule_override=value
+                else:self.manual_display=value
                 self.display=value;self.changed=time.monotonic()
             elif action=="play" and isinstance(value,bool):
                 self.playing=value;self.changed=time.monotonic()
+            elif action=="schedule_resume":self.schedule_override=None
+            elif action=="profile" and isinstance(value,str):
+                cfg=self.store.config()
+                profile=next((p for p in cfg["profiles"] if p["id"]==value),None)
+                if profile is None:raise ValueError("Invalid profile")
+                self.store.change("settings",apply_profile(profile,settings,cfg["sources"]))
             elif action=="scan":self.request_rescan()
             elif action in ("overlay","favorites_only") and isinstance(value,bool):
                 settings[action]=value;self.store.change("settings",settings)

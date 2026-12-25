@@ -10,8 +10,9 @@
 <div class="dashboard-grid">
 <section class="card">
 <h2>Aktuelle Anzeige</h2>
-<div class="preview"><img id="preview-image" alt="" {% if state.current %}src="{{ url_for('media',ident=state.current) }}"{% endif %}><p id="preview-empty">Noch kein Bild verfügbar</p><div id="preview-meta" class="preview-meta"></div></div>
+<div class="preview"><img id="preview-image" alt="" {% if state.current and state.display %}src="{{ url_for('media',ident=state.current) }}"{% endif %}><p id="preview-empty">Noch kein Bild verfügbar</p><div id="preview-meta" class="preview-meta"></div></div>
 <button type="button" class="secondary" id="favorite">☆ Favorit</button>
+<p id="schedule-status" class="muted">{% if state.schedule_enabled %}Zeitplan aktiv{% endif %}</p>
 <div id="player-message" class="muted" role="status"></div>
 <div class="controls"><button type="button" class="secondary" data-action="previous">← Zurück</button><button type="button" id="play" data-action="play">Pause</button><button type="button" class="secondary" data-action="next">Weiter →</button></div>
 <div class="controls"><button type="button" class="secondary" id="display" data-action="display">Anzeige ausschalten</button><button type="button" class="secondary" data-action="scan">NAS-Ordner neu einlesen</button></div>

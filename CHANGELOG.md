@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.3 — development snapshot
+
+- Weekly display schedule with timezone/overnight rules and manual override.
+- Named display profiles for slideshow, source selection, favorites and metadata appearance.
+- System status and portable secret-free backup/restore.
+- Stable GitHub release lookup and Ed25519 signed offline ZIP verification, plus maintainer package builder. No install or rollback yet.
+- 23 local automated tests passed; physical Pi, live NAS/MQTT and browser tests remain pending.
+
 ## 0.1.0-alpha.2 — development snapshot
 
 - Multiple independently configured NAS servers, shares and subfolders, individual source selection and resilient per-source indexing.

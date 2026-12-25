@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}System · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Wartung</p><h1>System</h1></div></div>
+<div class="stats"><div class="card"><span class="muted">Freier Speicher</span><strong>{{ stats.free_gb }} GB</strong></div><div class="card"><span class="muted">CPU / SoC-Temperatur</span><strong>{{ stats.temp ~ " °C" if stats.temp is not none else "–" }}</strong><small>Systemlast: {{ stats.load if stats.load is not none else "–" }}</small></div><div class="card"><span class="muted">Indexierte Fotos</span><strong>{{ stats.indexed }}</strong></div></div>
+<div class="dashboard-grid">
+<section class="card form"><h2>Sicherung</h2>
+<p>Exportiert Einstellungen, NAS-Quellen, Anzeigeprofile, Zeitplan, Favoriten und manuelle Bildinformationen als lokale JSON-Datei. Passwörter, Geräteschlüssel, Originalbilder, Vorschauen und MQTT-Zugangsdaten sind nicht enthalten.</p>
+<form method="post" action="{{ url_for('system_backup') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button>Sicherung herunterladen</button></form>
+<h2>Wiederherstellung</h2><p class="muted">Vorhandene Einstellungen und Favoriten werden ersetzt. Passende bereits eingerichtete NAS-Zugänge bleiben erhalten; bei anderen Quellen ist eine erneute Anmeldung erforderlich. Eine vorherige Sicherung bleibt auf dem Gerät.</p>
+<form method="post" enctype="multipart/form-data" action="{{ url_for('system_restore') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}"><label>Sicherungsdatei<input type="file" accept=".json,application/json" name="backup" required></label><label class="check"><input name="confirm" type="checkbox" required>Ich möchte diese Sicherung wiederherstellen.</label><button class="secondary">Wiederherstellen</button></form></section>
+<section class="card form"><h2>Software-Updates</h2><dl><dt>Installierte Version</dt><dd>{{ version }}</dd><dt>Verfügbare Version</dt><dd>{{ status.get("version") or "–" }}</dd><dt>Letzte Prüfung</dt><dd>{{ status.get("checked","Noch nicht geprüft") }}</dd></dl>
+{% if status.get("state")=="no_release" %}<p class="muted">Es gibt noch kein stabiles GitHub-Release.</p>{% elif status.get("state")=="error" %}<p class="notice error">Versionsprüfung fehlgeschlagen.</p>{% elif status.get("state")=="checked" %}<p class="notice">{{ "Neues Release verfügbar." if status.available else "Kein neueres stabiles Release." }}</p>{% endif %}
+<form method="post" action="{{ url_for('system_check_update') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button>Auf Updates prüfen</button></form>
+<a href="{{ release_page }}" target="_blank" rel="noopener">GitHub-Releases ansehen ↗</a>
+<h2>Signiertes Offline-Update prüfen</h2>
+<p class="muted">Diese Vorabversion überprüft eine Update-Signatur und Datei-Prüfsummen. Eine automatische Installation findet noch nicht statt. Der Vertrauensschlüssel muss separat vom Administrator eingerichtet werden.</p>
+{% if not key_ready %}<p class="notice">Kein vertrauenswürdiger Release-Schlüssel installiert.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('system_verify_update') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}"><label>Signiertes ZIP-Paket<input type="file" name="bundle" accept=".zip,application/zip" required {% if not key_ready %}disabled{% endif %}></label><button class="secondary" {% if not key_ready %}disabled{% endif %}>Paket überprüfen</button></form></section>
+</div>{% endblock %}
