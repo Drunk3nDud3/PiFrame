@@ -1,2 +1,73 @@
 # PiFrame
-Self-hosted network photo frame for Raspberry Pi with web administration, photo metadata, NAS sync, and Home Assistant integration.
+
+A self-hosted digital network photo frame for Raspberry Pi, designed to be managed entirely through a responsive web interface. PiFrame is intended to run locally without a mandatory cloud account or subscription.
+
+**Project status:** Planning and initial development. No installable release is available yet. The features below are development goals, not claims about implemented functionality.
+
+## Planned features
+
+### Photo sources and playback
+- Local photo folders, web uploads, and read-only SMB/NAS connections.
+- Recursive folder scanning, automatic synchronization and optional offline cache.
+- Album selection, shuffle and sequential playback, configurable duration and transitions.
+- EXIF orientation, portrait/landscape fit modes and display rotation.
+- Planned image support: JPEG, PNG, WebP and HEIC; optional video support to be evaluated.
+- Automatic startup, display scheduling and remote playback controls.
+
+### Photo information
+- Import EXIF, IPTC and XMP metadata, including title, description, creator, capture date, camera and GPS.
+- Optional reverse geocoding of photo coordinates, with locally cached results and explicit provider opt-in. Country flags stored locally using appropriately licensed assets.
+- Independent controls for country, flag, region, town, date, time, camera, author and other fields.
+- Optional direct parent folder, higher-level folder or full relative folder path as an overlay or album title.
+- Configurable position, font, background opacity and display duration.
+- Manual metadata overrides stored separately without changing original images.
+- On-this-day photo selection and album-specific display profiles.
+
+### Web administration
+- Password-protected responsive dashboard, playback preview and remote controls.
+- Management for albums, data sources, metadata, overlay style, schedules and display profiles.
+- Backup/restore, synchronization, system status and update management.
+- Optional two-factor authentication and multilingual interface (English/German planned).
+
+### Home Assistant
+- Optional MQTT integration with MQTT Discovery and bidirectional state synchronization.
+- Switches for display power, playback, metadata and country flags.
+- Selectors for active album/profile, numeric playback interval and supported brightness controls.
+- Buttons for next/previous photo and synchronization.
+- Sensors for online status, system health and currently displayed photo (photo metadata sharing opt-in).
+- Core playback will continue if Home Assistant or the MQTT broker is unavailable.
+
+## Proposed architecture
+
+- Python / Flask backend, SQLite database and a lightweight local web frontend.
+- Chromium kiosk display on Raspberry Pi OS.
+- Dedicated media scanning, metadata, display and MQTT modules.
+- systemd services, a documented installer and versioned updates.
+- Initial target: Raspberry Pi 3-class hardware and newer at Full HD, subject to physical-device testing. Display power and brightness support will depend on the HDMI/display hardware.
+
+## Privacy and security
+
+- No personal photos, GPS data, NAS credentials, MQTT secrets, or real network configuration in the repository.
+- Runtime state and credentials must live outside tracked source files.
+- NAS access should be read-only by default; local metadata edits must not modify source photos.
+- Optional external geocoding must be disclosed and configurable.
+- Intended for trusted local networks; direct exposure to the public internet is not a default deployment option.
+
+## Roadmap
+
+- [ ] Define architecture and supported Raspberry Pi OS versions.
+- [ ] Implement local playback, media indexing and authenticated administration.
+- [ ] Add metadata extraction, folder-name overlays and country flags.
+- [ ] Add secure NAS synchronization and offline playback.
+- [ ] Add display scheduling and profile management.
+- [ ] Add MQTT integration and Home Assistant discovery.
+- [ ] Add installer, backup/restore, updates and automated tests.
+- [ ] Test on real Raspberry Pi hardware and publish the first release.
+
+## Deutsch
+
+PiFrame soll aus einem Raspberry Pi einen digitalen Netzwerk-Bilderrahmen machen. Einstellungen, Fotos, Metadaten, Länderflaggen, Ordnernamen, Alben, Zeitsteuerung und die Home-Assistant-Anbindung sollen über ein zentrales Webmenü konfigurierbar sein. Netzwerkfreigaben (z. B. ein NAS) und lokaler Speicher werden unterstützt, sobald die entsprechenden Funktionen umgesetzt sind. Das Projekt befindet sich derzeit im Aufbau.
+
+## License
+
+A license has not yet been selected. Public visibility alone does not grant open-source reuse rights; licensing will be decided before the first release.
