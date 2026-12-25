@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import secrets
@@ -13,8 +14,8 @@ DEFAULT = {
     "settings": {"interval": 30, "shuffle": True, "fit": "contain", "album": "",
                  "overlay": True, "fields": ["title", "country", "place", "date", "folder"],
                  "flag": True, "folder_mode": "path", "position": "bottom-left",
-                 "opacity": 65, "font_size": 24, "duration": 0, "cache_mb": 64,
-                 "scan_minutes": 30},
+                 "opacity": 65, "font_size": 24, "duration": 0, "cache_mb": 32,
+                 "scan_minutes": 60, "quality": "economy", "prefetch": False, "source_ids": None, "favorites_only": False},
     "mqtt": {"enabled": False, "host": "", "port": 1883, "username": "",
              "password": "", "tls": False, "name": "PiFrame"},
     "password_hash": "",
@@ -40,6 +41,8 @@ class Store:
             (self.base / directory).mkdir(mode=0o700, exist_ok=True)
         self.lock = threading.RLock()
         self.config_path = self.base / "config.json"
+        self._config_cache = None
+        self._config_mtime = None
         if not self.config_path.exists():
             atomic_json(self.config_path, {**DEFAULT, "secret": secrets.token_hex(32),
                                           "setup_token": secrets.token_urlsafe(24),
@@ -55,6 +58,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS photos(
               id TEXT PRIMARY KEY, source TEXT NOT NULL, relative TEXT NOT NULL,
               signature TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}');
+            CREATE INDEX IF NOT EXISTS photos_source_relative ON photos(source,relative);
+            CREATE TABLE IF NOT EXISTS favorites(id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS overrides(
               id TEXT PRIMARY KEY, data TEXT NOT NULL);
             """)
@@ -72,16 +77,30 @@ class Store:
 
     def config(self):
         with self.lock:
-            cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
-            for key in ("source", "settings", "mqtt"):
-                cfg[key] = {**DEFAULT[key], **cfg.get(key, {})}
-            return cfg
+            mtime = self.config_path.stat().st_mtime_ns
+            if self._config_cache is None or self._config_mtime != mtime:
+                cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
+                for key in ("settings", "mqtt"):
+                    cfg[key] = {**DEFAULT[key], **cfg.get(key, {})}
+                if "sources" not in cfg:
+                    old = {**DEFAULT["source"], **cfg.get("source", {})}
+                    cfg["sources"] = [{**old, "id":"default", "name":"Lokaler Ordner" if old["kind"]=="local" else "NAS", "enabled":True}]
+                cfg["source"] = cfg["sources"][0] if cfg["sources"] else copy.deepcopy(DEFAULT["source"])
+                self._config_cache = cfg
+                self._config_mtime = mtime
+            return copy.deepcopy(self._config_cache)
 
     def change(self, key, value):
         with self.lock:
             cfg = self.config()
-            cfg[key] = value
+            if key == "source":
+                old = cfg["sources"][0] if cfg["sources"] else {"id":"default","enabled":True,"name":"NAS"}
+                cfg["sources"] = [{**old, **value}, *cfg["sources"][1:]]
+            else:
+                cfg[key] = value
+            cfg.pop("source",None)
             atomic_json(self.config_path, cfg)
+            self._config_cache = None
 
     def enroll(self, token, password_hash):
         with self.lock:
@@ -90,7 +109,9 @@ class Store:
                 return False
             cfg["password_hash"] = password_hash
             cfg["setup_token"] = ""
+            cfg.pop("source",None)
             atomic_json(self.config_path, cfg)
+            self._config_cache = None
             return True
 
     def inventory(self, source, entries):
@@ -105,17 +126,60 @@ class Store:
                     meta=CASE WHEN photos.signature=excluded.signature THEN photos.meta ELSE '{}' END,
                     signature=excluded.signature, relative=excluded.relative, source=excluded.source
                 """, (ident, source, path, sig))
-            conn.execute("DELETE FROM photos WHERE id NOT IN (SELECT id FROM seen)")
+            conn.execute("DELETE FROM photos WHERE source=? AND id NOT IN (SELECT id FROM seen)",(source,))
         self.revision += 1
 
-    def all(self):
+    def all(self, keys=None, favorites=False):
+        if keys is not None and not keys: return []
+        sql="SELECT id,relative,source,signature FROM photos"
+        args=tuple(keys or ())
+        where=[]
+        if keys is not None: where.append("source IN ("+",".join("?" for _ in args)+")")
+        if favorites: where.append("id IN (SELECT id FROM favorites)")
+        if where: sql+=" WHERE "+" AND ".join(where)
         with self.connect() as conn:
-            return [dict(row) for row in conn.execute(
-                "SELECT id,relative,source,signature FROM photos ORDER BY relative COLLATE NOCASE")]
+            return [dict(row) for row in conn.execute(sql+" ORDER BY relative COLLATE NOCASE",args)]
+
+    def playlist_ids(self,keys,album="",favorites=False):
+        if not keys:return []
+        args=list(keys)
+        where=["source IN ("+",".join("?" for _ in keys)+")"]
+        if favorites:where.append("id IN (SELECT id FROM favorites)")
+        if album:
+            prefix=album.rstrip("/")+"/"
+            where.append("substr(relative,1,?)=?");args.extend([len(prefix),prefix])
+        with self.connect() as conn:
+            return [row[0] for row in conn.execute(
+                "SELECT id FROM photos WHERE "+" AND ".join(where)+" ORDER BY relative COLLATE NOCASE",args)]
+
+    def gallery(self,keys,favorites,q,page):
+        if not keys:return 0,[]
+        args=list(keys)
+        where=["source IN ("+",".join("?" for _ in keys)+")"]
+        if favorites:where.append("id IN (SELECT id FROM favorites)")
+        if q:where.append("instr(lower(relative),lower(?))>0");args.append(q)
+        where_sql=" WHERE "+" AND ".join(where)
+        with self.connect() as conn:
+            count=conn.execute("SELECT COUNT(*) FROM photos"+where_sql,args).fetchone()[0]
+            rows=[dict(row) for row in conn.execute("SELECT id,relative,source FROM photos"+where_sql+
+                   " ORDER BY relative COLLATE NOCASE LIMIT 100 OFFSET ?",(*args,(page-1)*100))]
+        return count,rows
+
+    def count(self, keys=None):
+        if keys is not None and not keys: return 0
+        args=tuple(keys or ())
+        sql="SELECT COUNT(*) FROM photos"
+        if keys is not None: sql+=" WHERE source IN ("+",".join("?" for _ in args)+")"
+        with self.connect() as conn: return conn.execute(sql,args).fetchone()[0]
+
+    def remove_source(self, key):
+        with self.connect() as conn:
+            conn.execute("DELETE FROM photos WHERE source=?",(key,))
+        self.revision+=1
 
     def photo(self, ident):
         with self.connect() as conn:
-            row = conn.execute("""SELECT p.*, o.data AS manual FROM photos p
+            row = conn.execute("""SELECT p.*, o.data AS manual, EXISTS(SELECT 1 FROM favorites f WHERE f.id=p.id) AS favorite FROM photos p
                  LEFT JOIN overrides o ON o.id=p.id WHERE p.id=?""", (ident,)).fetchone()
         if row is None:
             return None
@@ -132,3 +196,11 @@ class Store:
         with self.connect() as conn:
             conn.execute("INSERT INTO overrides VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                          (ident, json.dumps(values, ensure_ascii=False)))
+
+    def favorite(self, ident, enabled):
+        with self.connect() as conn:
+            if enabled:
+                conn.execute("INSERT OR IGNORE INTO favorites SELECT id FROM photos WHERE id=?",(ident,))
+            else:
+                conn.execute("DELETE FROM favorites WHERE id=?",(ident,))
+        self.revision+=1

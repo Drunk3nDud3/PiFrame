@@ -16,11 +16,11 @@ import re
 
 from . import __version__
 from .engine import Engine
-from .source import validate_source
+from .source import validate_source, identity
 from .store import Store
 
 log = logging.getLogger(__name__)
-FIELDS = {"title":"Bildtitel", "folder":"Ordnername", "country":"Land", "place":"Aufnahmeort",
+FIELDS = {"source":"Quellenname", "title":"Bildtitel", "folder":"Ordnername", "country":"Land", "place":"Aufnahmeort",
           "date":"Aufnahmedatum", "creator":"Fotograf", "description":"Beschreibung",
           "camera":"Kamera", "filename":"Dateiname", "resolution":"Auflösung"}
 
@@ -118,7 +118,7 @@ def create_app(base=None, start_worker=False):
                 flash("Passwort: mindestens 12 Zeichen, Bestätigung muss übereinstimmen.","error")
             elif store.enroll(token,generate_password_hash(pwd)):
                 session.clear();session["authenticated"]=True;session.permanent=True
-                return redirect(url_for("source_settings"))
+                return redirect(url_for("source_edit",source_id="new"))
             else:
                 flash("Einrichtungscode ist ungültig.","error")
         return render_template("auth.html",setup=True)
@@ -148,10 +148,9 @@ def create_app(base=None, start_worker=False):
     def dashboard():
         config=store.config()
         return render_template("dashboard.html",state=engine.state(), albums=engine.albums(),
-                               source_kind=config["source"]["kind"], settings=config["settings"])
+                               sources=engine.summaries(), settings=config["settings"])
 
-    def read_source(form):
-        old=store.config()["source"]
+    def read_source(form,old):
         kind=choice(form.get("kind"),["local","smb"])
         if kind=="local":
             return {"kind":"local","host":"","share":"","folder":"","username":"","password":"","encrypt":True}
@@ -170,29 +169,64 @@ def create_app(base=None, start_worker=False):
     @app.route("/source",methods=["GET","POST"])
     @admin_required
     def source_settings():
-        old=store.config()["source"]
+        if request.method=="POST":
+            return source_edit(store.config()["sources"][0]["id"] if store.config()["sources"] else "new")
+        return render_template("sources.html",sources=engine.summaries())
+
+    @app.route("/source/<source_id>",methods=["GET","POST"])
+    @admin_required
+    def source_edit(source_id):
+        rows=store.config()["sources"]
+        old=next((s for s in rows if s["id"]==source_id),None)
+        if old is None and source_id!="new":abort(404)
+        if old is None:
+            old={"id":secrets.token_hex(8),"name":"","enabled":True,"kind":"smb","host":"","share":"","folder":"","username":"","password":"","encrypt":True}
         cfg={k:v for k,v in old.items() if k!="password"}
         if request.method=="POST":
             try:
-                new=read_source(request.form)
+                new={**read_source(request.form,old),"id":old["id"],
+                     "name":request.form.get("name","").strip()[:80] or ("NAS" if request.form.get("kind")=="smb" else "Lokaler Ordner"),
+                     "enabled":request.form.get("enabled")=="on" or "name" not in request.form}
                 cfg={k:v for k,v in new.items() if k!="password"}
-                engine.source(new).test()
+                if new["enabled"] or request.form.get("action")=="test":
+                    engine.source(new).test()
                 if request.form.get("action")=="test":
                     flash("Verbindung erfolgreich. Änderungen sind noch nicht gespeichert.","success")
                 else:
                     with engine.lock:
-                        store.change("source",new)
-                        settings=store.config()["settings"];settings["album"]=""
-                        store.change("settings",settings)
-                    engine.scan()
-                    engine.wake.set()
-                    flash("Quelle gespeichert. Ordner werden im Hintergrund eingelesen.","success")
-                    return redirect(url_for("dashboard"))
+                        rows=store.config()["sources"]
+                        if len(rows)>=32 and source_id=="new":raise ValueError("Too many sources")
+                        if any(identity(s)==identity(new) and s["id"]!=new["id"] for s in rows):
+                            raise ValueError("Source already configured")
+                        existing=next((s for s in rows if s["id"]==new["id"]),None)
+                        rows=[new if s["id"]==new["id"] else s for s in rows]
+                        if existing is None:rows.append(new)
+                        store.change("sources",rows)
+                        if existing and identity(existing)!=identity(new):store.remove_source(identity(existing))
+                    engine.request_rescan()
+                    flash("Quelle gespeichert.","success")
+                    return redirect(url_for("source_settings"))
             except Exception as e:
                 log.warning("Source validation failed (%s)",type(e).__name__)
-                flash("Verbindung fehlgeschlagen. Prüfe Adresse, Freigabe, Anmeldung, SMB3 und Leserechte.","error")
-        return render_template("source.html",source=cfg,local_folder=str(store.base/"local"),
+                flash("Quelle konnte nicht übernommen werden. Prüfe Verbindung, Anmeldung, Leserechte und doppelte Quellen.","error")
+        return render_template("source.html",source=cfg,source_id=source_id,local_folder=str(store.base/"local"),
                                saved_password=bool(old["password"]))
+
+    @app.post("/source/<source_id>/remove")
+    @admin_required
+    def source_remove(source_id):
+        with engine.lock:
+            rows=store.config()["sources"]
+            old=next((s for s in rows if s["id"]==source_id),None)
+            if old is None:abort(404)
+            store.change("sources",[s for s in rows if s["id"]!=source_id])
+            store.remove_source(identity(old))
+            settings=store.config()["settings"]
+            if settings["source_ids"] is not None:
+                settings["source_ids"]=[i for i in settings["source_ids"] if i!=source_id]
+                store.change("settings",settings)
+        flash("Quelle entfernt. Originalbilder bleiben unverändert.","success")
+        return redirect(url_for("source_settings"))
 
     @app.route("/settings",methods=["GET","POST"])
     @admin_required
@@ -210,12 +244,13 @@ def create_app(base=None, start_worker=False):
                    "duration":number(form.get("duration"),0,600),
                    "cache_mb":number(form.get("cache_mb"),0,512),
                    "scan_minutes":number(form.get("scan_minutes"),5,1440),
+                   "quality":choice(form.get("quality","economy"),["economy","balanced","full"]),
+                   "prefetch":form.get("prefetch")=="on",
                    "fields":[k for k in FIELDS if k in form.getlist("fields")]}
                 with engine.lock:
                     store.change("settings",s)
                 engine.wake.set()
-                if s["cache_mb"]==0:
-                    with engine.media_lock: engine._prune(0)
+                with engine.media_lock: engine._prune(s["cache_mb"]*1024*1024)
                 flash("Einstellungen gespeichert.","success")
                 return redirect(url_for("settings"))
             except ValueError:
@@ -225,19 +260,23 @@ def create_app(base=None, start_worker=False):
     @app.get("/photos")
     @admin_required
     def photos():
-        from .source import identity
-        rows=[r for r in store.all() if r["source"]==identity(store.config()["source"])]
+        favorites=request.args.get("favorites")=="1"
+        names={identity(s):s["name"] for s in engine.sources()}
         q=request.args.get("q","")[:250].casefold()
-        if q: rows=[r for r in rows if q in r["relative"].casefold()]
-        page=max(1,request.args.get("page",1,type=int))
-        return render_template("photos.html",photos=rows[(page-1)*100:page*100],count=len(rows),page=page,q=q)
+        page=min(10000,max(1,request.args.get("page",1,type=int)))
+        count,rows=store.gallery(list(names),favorites,q,page)
+        for row in rows:row["source_name"]=names.get(row["source"],"")
+        return render_template("photos.html",photos=rows,count=count,page=page,q=q,favorites=favorites)
 
     @app.route("/photos/<ident>",methods=["GET","POST"])
     @admin_required
     def photo(ident):
         p=store.photo(ident)
-        if p is None: abort(404)
+        if p is None or p["source"] not in {identity(s) for s in engine.sources()}: abort(404)
         if request.method=="POST":
+            if request.form.get("action")=="favorite":
+                store.favorite(ident,not bool(p["favorite"]))
+                return redirect(url_for("photo",ident=ident))
             values={k:request.form.get(k,"").strip()[:1000] for k in ("title","place","country")}
             code=values["country"].upper()
             if code and not pycountry.countries.get(alpha_2=code):

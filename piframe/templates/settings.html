@@ -9,7 +9,9 @@
 <label>Bilddauer (Sekunden)<input type="number" name="interval" min="5" max="600" required value="{{ s.interval }}"></label>
 <label class="check"><input name="shuffle" type="checkbox" {% if s.shuffle %}checked{% endif %}>Zufällige Wiedergabe</label>
 <label>Bildskalierung<select name="fit"><option value="contain" {% if s.fit=="contain" %}selected{% endif %}>Vollständiges Bild</option><option value="cover" {% if s.fit=="cover" %}selected{% endif %}>Bildschirm ausfüllen</option></select></label>
-<h2>NAS &amp; Speicher</h2>
+<h2>Leistung &amp; Speicher</h2>
+<label>Leistungsprofil<select name="quality">{% for value,label in [('economy','Sparsam – bis 720p (ältere Raspberry Pis)'),('balanced','Ausgewogen – bis 1080p'),('full','Hohe Auflösung – bis 1440p')] %}<option value="{{ value }}" {% if s.quality==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="check"><input name="prefetch" type="checkbox" {% if s.prefetch %}checked{% endif %}>Nächstes Bild vorladen (mehr Netzwerk- und CPU-Last)</label>
 <label>Zwischenspeicher (MB, 0 = aus)<input type="number" name="cache_mb" value="{{ s.cache_mb }}" min="0" max="512"></label>
 <label>Ordnerprüfung (Minuten)<input type="number" name="scan_minutes" value="{{ s.scan_minutes }}" min="5" max="1440"></label>
 <p class="muted">Der Index enthält Dateinamen und Metadaten. Die Bilddateien verbleiben auf dem NAS.</p>

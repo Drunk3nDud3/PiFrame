@@ -179,6 +179,100 @@ class PiFrameTests(unittest.TestCase):
         self.assertEqual(r.status_code,400)
         self.assertNotIn("password",json.dumps(self.engine.state()))
 
+    def test_multiple_sources_and_independent_failure(self):
+        self.enroll()
+        local=self.store.config()["sources"][0]
+        nas={**local,"id":"nas2","name":"NAS 2","kind":"smb","host":"second.local",
+             "share":"Photos","folder":"Travel","username":"reader","password":"demo","encrypt":True}
+        self.store.change("sources",[local,nas])
+        self.image("local.jpg")
+        from piframe.source import ident
+        key=identity(nas)
+        remote=(ident(key,"Summer/img.jpg"),"Summer/img.jpg","1:2")
+        original=Source.entries
+        def entries(src):
+            if src.config["kind"]=="smb":return iter([remote])
+            return original(src)
+        with patch.object(Source,"entries",entries):self.scan()
+        self.assertEqual(self.engine.state()["count"],2)
+        self.assertEqual(len(self.store.all([identity(local)])),1)
+        self.assertEqual(len(self.store.all([key])),1)
+        def unavailable(src):
+            if src.config["kind"]=="smb":raise OSError("test")
+            return original(src)
+        self.image("second.jpg")
+        with patch.object(Source,"entries",unavailable):self.scan()
+        self.assertEqual(self.engine.state()["count"],3)
+        self.assertEqual(self.engine.source_status["nas2"]["state"],"error")
+        self.engine.control("sources",["nas2"])
+        self.assertEqual(self.engine.state()["count"],1)
+        self.assertEqual(self.engine.state()["current"],remote[0])
+        self.engine.control("sources",None)
+        self.assertEqual(self.engine.state()["count"],3)
+        response=self.client.get("/source")
+        self.assertIn(b"NAS 2",response.data)
+        self.assertNotIn(b"demo",response.data)
+        self.assertEqual(self.client.get("/source/new").status_code,200)
+
+    def test_favorites_filter(self):
+        self.enroll();self.image("one.jpg");self.image("two.jpg");self.scan()
+        first=self.engine.state()["current"]
+        self.engine.control("favorite",True)
+        self.assertTrue(self.store.photo(first)["favorite"])
+        self.engine.control("favorites_only",True)
+        self.assertEqual(self.engine.state()["count"],1)
+        self.assertEqual(self.engine.state()["current"],first)
+        self.client.post("/photos/"+first,data={"csrf":self.csrf,"action":"favorite"})
+        self.assertEqual(self.engine.state()["count"],0)
+        self.engine.control("favorites_only",False)
+        self.assertEqual(self.engine.state()["count"],2)
+
+    def test_low_resource_profile_and_original_metadata(self):
+        im=Image.new("RGB",(4000,3000),"green")
+        buffer=io.BytesIO();im.save(buffer,"JPEG");buffer.seek(0)
+        data,meta=render(buffer,"economy")
+        preview=Image.open(io.BytesIO(data))
+        self.assertLessEqual(preview.width,1280);self.assertLessEqual(preview.height,720)
+        self.assertEqual((meta["width"],meta["height"]),(4000,3000))
+        default=self.store.config()["settings"]
+        self.assertEqual(default["quality"],"economy")
+        self.assertFalse(default["prefetch"])
+
+    def test_source_manager_add_second_nas_and_remove(self):
+        self.enroll()
+        for host,folder in (("nas-one.local","A"),("nas-two.local","B")):
+            form={"csrf":self.csrf,"kind":"smb","name":host,"host":host,"share":"Photos",
+                  "folder":folder,"username":"photo-reader","password":"private-test-pass",
+                  "encrypt":"on","enabled":"on","action":"save"}
+            with patch.object(Source,"test"),patch.object(Source,"entries",return_value=iter([])):
+                response=self.client.post("/source/new",data=form)
+                self.assertEqual(response.status_code,302)
+                while self.engine.scanning:time.sleep(.01)
+        sources=self.store.config()["sources"]
+        self.assertEqual(len(sources),3)
+        html=self.client.get("/source").data
+        self.assertIn(b"nas-one.local",html);self.assertIn(b"nas-two.local",html)
+        self.assertNotIn(b"private-test-pass",html)
+        response=self.client.post("/source/"+sources[1]["id"]+"/remove",data={"csrf":self.csrf})
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(len(self.store.config()["sources"]),2)
+
+    def test_native_player_draw(self):
+        try:import pygame
+        except ImportError:self.skipTest("Optional native player dependency not installed")
+        import os
+        from piframe.native_player import draw
+        os.environ["SDL_VIDEODRIVER"]="dummy"
+        pygame.display.init();pygame.font.init()
+        try:
+            screen=pygame.display.set_mode((320,240))
+            image=pygame.Surface((160,90));image.fill("blue")
+            draw(pygame,screen,{"settings":{"font_size":18,"fit":"contain","overlay":True,
+                 "duration":0,"opacity":65,"position":"bottom-left"},"display":True,"elapsed":1,
+                 "overlay":[{"kind":"country","text":"🇸🇪 Schweden"}]},image)
+            self.assertGreater(screen.get_at((160,120)).b,100)
+        finally:pygame.quit()
+
     def test_safe_paths(self):
         for path in ("../secrets","x/../../secrets","C:/etc"):
             with self.assertRaises(ValueError): safe_parts(path)

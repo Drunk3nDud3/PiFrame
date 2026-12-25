@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.2 — development snapshot
+
+- Multiple independently configured NAS servers, shares and subfolders, individual source selection and resilient per-source indexing.
+- Favorite marking, filtering and slideshow across selected sources.
+- Economy playback profile, reduced JPEG decoding, bounded staging/cache, compact playlist and paginated gallery.
+- Optional SDL/Pygame kiosk without Chromium (experimental on actual Pi displays).
+- 15 local tests including multi-source faults, favorite filtering, downscaling and SDL dummy-display rendering.
+
 ## 0.1.0-alpha.1 — development snapshot
 
 - Initial authenticated administration and guided enrollment.

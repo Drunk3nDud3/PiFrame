@@ -3,10 +3,12 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 KIOSK=false
+KIOSK_MODE=browser
 case "${1:-}" in
   "") ;;
   --kiosk) KIOSK=true ;;
-  *) echo "Usage: sudo bash install.sh [--kiosk]" >&2; exit 2 ;;
+  --kiosk-lite) KIOSK=true; KIOSK_MODE=lite ;;
+  *) echo "Usage: sudo bash install.sh [--kiosk | --kiosk-lite]" >&2; exit 2 ;;
 esac
 [[ $EUID -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 [[ -r /etc/os-release ]] || exit 1
@@ -21,7 +23,12 @@ echo "Installing PiFrame dependencies (internet access required)..."
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-dev build-essential pkg-config libjpeg-dev zlib1g-dev libffi-dev libssl-dev python3-cryptography python3-cffi curl ca-certificates
 if "$KIOSK"; then
-  apt-get install -y --no-install-recommends chromium cage fonts-noto-color-emoji libpam-systemd
+  apt-get install -y --no-install-recommends cage fonts-noto-color-emoji fonts-dejavu-core libpam-systemd
+  if [[ "$KIOSK_MODE" == "lite" ]]; then
+    apt-get install -y --no-install-recommends python3-pygame
+  else
+    apt-get install -y --no-install-recommends chromium
+  fi
 fi
 id piframe >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/piframe --shell /usr/sbin/nologin piframe
 install -d -m 0755 /opt/piframe
@@ -37,6 +44,8 @@ if "$KIOSK"; then
   id piframe-display >/dev/null 2>&1 || useradd --system --user-group --create-home --home-dir /var/lib/piframe-display --shell /usr/sbin/nologin piframe-display
   install -d -m 0750 -o root -g piframe-display /etc/piframe
   (cd /opt/piframe && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --kiosk-code) > /etc/piframe/kiosk-key
+  printf "%s\n" "$KIOSK_MODE" >/etc/piframe/kiosk-mode
+  chmod 0644 /etc/piframe/kiosk-mode
   chown root:piframe-display /etc/piframe/kiosk-key
   chmod 0640 /etc/piframe/kiosk-key
   install -m 0755 deploy/kiosk.sh /usr/local/bin/piframe-kiosk

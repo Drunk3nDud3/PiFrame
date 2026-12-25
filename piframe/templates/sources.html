@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Bildquellen · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Speicher</p><h1>Bildquellen</h1></div><a class="button" href="{{ url_for('source_edit',source_id='new') }}">+ Quelle hinzufügen</a></div>
+<p class="muted">Jede SMB-Quelle kann auf einen anderen NAS-Server, eine andere Freigabe oder einen Unterordner zeigen. Die Originaldateien bleiben unverändert.</p>
+<div class="stats">{% for s in sources %}<section class="card"><h2>{{ s.name }}</h2><p>{{ 'NAS / SMB' if s.kind=='smb' else 'Lokal' }} · {{ 'Aktiv' if s.enabled else 'Deaktiviert' }}</p><p class="muted">{{ s.status.count }} Fotos · {{ {'idle':'Nicht geprüft','ready':'Bereit','running':'Indexierung','error':'Nicht erreichbar'}[s.status.state] }}</p><a class="button secondary" href="{{ url_for('source_edit',source_id=s.id) }}">Bearbeiten</a></section>{% else %}<section class="card"><p>Keine Quellen vorhanden.</p></section>{% endfor %}</div>
+{% endblock %}

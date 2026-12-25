@@ -17,9 +17,9 @@ function show(s){
  overlay.hidden=!visible;
  if(visible){overlay.className=s.settings.position;overlay.style.fontSize=s.settings.font_size+"px";overlay.style.backgroundColor="rgba(0,0,0,"+(s.settings.opacity/100)+")";overlay.replaceChildren(...s.overlay.map(item=>{const p=document.createElement("p");p.dataset.kind=item.kind;p.textContent=item.text;return p;}));}
  // Prefetch only when the optional bounded cache is enabled.
- if(shown===s.current&&s.next!==s.current&&s.settings.cache_mb>0&&prefetched!==s.next){
+ if(shown===s.current&&s.next!==s.current&&s.settings.prefetch&&s.settings.cache_mb>0&&prefetched!==s.next){
    prefetched=s.next;fetch("/media/"+s.next,{cache:"no-store"}).then(r=>{if(!r.ok)prefetched=null;else return r.arrayBuffer();}).catch(()=>{prefetched=null;});
  }
 }
 async function poll(){if(fetching)return;fetching=true;try{const r=await fetch("/api/frame",{cache:"no-store"});if(r.ok)show(await r.json());else throw Error();}catch(e){if(!shown){empty.hidden=false;empty.textContent="Warte auf Verbindung zu PiFrame …";}}finally{fetching=false;}}
-poll();setInterval(poll,1200);
+poll();setInterval(poll,2000);
