@@ -1,0 +1,55 @@
+#!/bin/bash
+# Initial install only. Existing installations are not overwritten.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+KIOSK=false
+case "${1:-}" in
+  "") ;;
+  --kiosk) KIOSK=true ;;
+  *) echo "Usage: sudo bash install.sh [--kiosk]" >&2; exit 2 ;;
+esac
+[[ $EUID -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
+[[ -r /etc/os-release ]] || exit 1
+source /etc/os-release
+[[ "${VERSION_CODENAME:-}" == "trixie" ]] || { echo "Alpha targets Raspberry Pi OS / Debian 13 (Trixie)." >&2; exit 1; }
+[[ "$(dpkg --print-architecture)" =~ ^(armhf|arm64|amd64)$ ]] || { echo "Unsupported architecture." >&2; exit 1; }
+if [[ -e /opt/piframe || -e /var/lib/piframe/config.json || -e /etc/systemd/system/piframe.service ]]; then
+  echo "An installation or partial installation already exists. No files have been overwritten. See docs." >&2
+  exit 1
+fi
+echo "Installing PiFrame dependencies (internet access required)..."
+apt-get update
+apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-dev build-essential pkg-config libjpeg-dev zlib1g-dev libffi-dev libssl-dev python3-cryptography python3-cffi curl ca-certificates
+if "$KIOSK"; then
+  apt-get install -y --no-install-recommends chromium cage fonts-noto-color-emoji libpam-systemd
+fi
+id piframe >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/piframe --shell /usr/sbin/nologin piframe
+install -d -m 0755 /opt/piframe
+install -d -o piframe -g piframe -m 0700 /var/lib/piframe
+cp -R piframe /opt/piframe/
+install -m 0644 requirements.txt /opt/piframe/requirements.txt
+python3 -m venv --system-site-packages /opt/piframe/venv
+/opt/piframe/venv/bin/pip install -r /opt/piframe/requirements.txt
+install -m 0644 deploy/piframe.service /etc/systemd/system/piframe.service
+# Generate the config as the service user; command outputs the one-time setup code locally.
+SETUP_CODE=$(cd /opt/piframe && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --setup-code)
+if "$KIOSK"; then
+  id piframe-display >/dev/null 2>&1 || useradd --system --user-group --create-home --home-dir /var/lib/piframe-display --shell /usr/sbin/nologin piframe-display
+  install -d -m 0750 -o root -g piframe-display /etc/piframe
+  (cd /opt/piframe && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --kiosk-code) > /etc/piframe/kiosk-key
+  chown root:piframe-display /etc/piframe/kiosk-key
+  chmod 0640 /etc/piframe/kiosk-key
+  install -m 0755 deploy/kiosk.sh /usr/local/bin/piframe-kiosk
+  install -m 0644 deploy/piframe-kiosk.service /etc/systemd/system/piframe-kiosk.service
+fi
+systemctl daemon-reload
+systemctl enable --now piframe.service
+if "$KIOSK"; then
+  # The kiosk occupies local tty1. SSH and other virtual terminals remain available.
+  systemctl enable --now piframe-kiosk.service
+fi
+echo "PiFrame installed."
+echo "Open http://$(hostname -I | awk '{print $1}'):8080/ in a browser on your trusted LAN."
+echo "One-time setup code:"
+printf "%s\n" "$SETUP_CODE"
+echo "Keep the setup code private. Create your administrator password and configure your NAS."

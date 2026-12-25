@@ -2,13 +2,41 @@
 
 A self-hosted digital network photo frame for Raspberry Pi, designed to be managed entirely through a responsive web interface. PiFrame is intended to run locally without a mandatory cloud account or subscription.
 
-**Project status:** Planning and initial development. No installable release is available yet. The features below are development goals, not claims about implemented functionality.
+**Project status:** 0.1.0-alpha.1 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
 
-## Planned features
+## Try the development snapshot
+
+Run locally on a development computer with Python 3.11+:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+python -m piframe --setup-code
+python -m piframe --host 127.0.0.1 --port 8080
+```
+
+Open `http://127.0.0.1:8080/`, enter the one-time setup code and create an administrator password of at least 12 characters. The setup page then offers an SMB/NAS connection test and the local demo photo folder (`data/local`). Use a dedicated read-only NAS account; enter its credentials directly in the web interface. Credentials are persisted in a local mode-0600 configuration file, not in GitHub or browser responses. They are **not encrypted at rest** in this alpha; protect the Pi's filesystem and backups. SMB signing is required; encryption is requested by default. SMB1 is not supported. Use SMB3 on the NAS.
+
+For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer is `sudo bash install.sh` (backend) or `sudo bash install.sh --kiosk` (adds the experimental Cage/Chromium HDMI kiosk on tty1). Run only on a fresh test system after reviewing the script. It does not update or replace an existing installation. No automatic release updater is available yet. The optional kiosk service has not been tested on physical Pi hardware. A trusted local network is required; do not make port 8080 public. For remote administration over untrusted networks use a VPN/HTTPS setup instead. Keep NAS and MQTT access restricted to the minimum required privileges.
+
+### Implemented in alpha.1
+
+- One-time setup and authenticated web administration, CSRF protection.
+- Read-only local/SMB sources, connection test and recursive background index.
+- NAS images read only when requested, downscaled after import, optional 0–512 MB bounded preview cache (default 64 MB).
+- Full-screen viewer, fit/fill, pause, next/previous, shuffle, album selection; black-screen display toggle (not hardware power).
+- EXIF orientation, date/camera/GPS, supported IPTC/XMP fields, optional folder and metadata overlays; German country names and local emoji flags from embedded country codes or manual country overrides. Automatic GPS-to-place reverse geocoding is **not yet implemented**.
+- Optional MQTT discovery for display, playback, overlay, interval, next/previous and re-index commands. Album/metadata broadcasting is intentionally omitted in alpha. MQTT has been unit-tested with mocks, not a live Home Assistant instance.
+- Initial installer and systemd service templates; automated tests via `python -m unittest discover -s tests -v`.
+
+The UI is German in alpha. English translations, HEIC/video, scheduling, physical display power, signed updates/rollback and full ARM32/ARM64 hardware validation remain planned. Browser screenshots and hardware acceptance tests are still pending.
+
+## Planned features and long-term scope
 
 ### Photo sources and playback
 - Local photo folders, web uploads, and read-only SMB/NAS connections.
-- Recursive folder scanning, automatic synchronization and optional offline cache.
+- Recursive NAS indexing and on-demand SMB streaming (implemented in alpha). A complete copy of the NAS collection is **not** required: only file indexes, metadata, and optional bounded JPEG previews are stored locally.
 - Album selection, shuffle and sequential playback, configurable duration and transitions.
 - EXIF orientation, portrait/landscape fit modes and display rotation.
 - Planned image support: JPEG, PNG, WebP and HEIC; optional video support to be evaluated.
@@ -83,18 +111,21 @@ Ease of use is a release requirement, not an optional feature.
 ## Roadmap
 
 - [ ] Define architecture and supported Raspberry Pi OS versions.
-- [ ] Implement local playback, media indexing and authenticated administration.
-- [ ] Add metadata extraction, folder-name overlays and country flags.
-- [ ] Add secure NAS synchronization and offline playback.
+- [x] Implement first alpha local playback, media indexing and authenticated administration.
+- [x] Add initial metadata extraction, configurable folder-name overlays and country flags from country metadata/manual overrides.
+- [ ] Add privacy-preserving optional reverse geocoding.
+- [x] Add authenticated, read-only SMB indexing and on-demand photo playback with bounded optional cache.
+- [ ] Improve offline playback selection and NAS resilience on hardware.
 - [ ] Add display scheduling and profile management.
-- [ ] Add MQTT integration and Home Assistant discovery.
+- [x] Add initial MQTT integration and Home Assistant discovery; real broker integration tests pending.
 - [ ] Add installer, backup/restore, updates and automated tests.
 - [ ] Test on real Raspberry Pi hardware and publish the first release.
 
 ## Deutsch
 
-PiFrame soll aus einem Raspberry Pi einen digitalen Netzwerk-Bilderrahmen machen. Einstellungen, Fotos, Metadaten, Länderflaggen, Ordnernamen, Alben, Zeitsteuerung und die Home-Assistant-Anbindung sollen über ein zentrales Webmenü konfigurierbar sein. Netzwerkfreigaben (z. B. ein NAS) und lokaler Speicher werden unterstützt, sobald die entsprechenden Funktionen umgesetzt sind. Das Projekt befindet sich derzeit im Aufbau.
+PiFrame soll aus einem Raspberry Pi einen digitalen Netzwerk-Bilderrahmen machen. Einstellungen, Fotos, Metadaten, Länderflaggen, Ordnernamen, Alben, Zeitsteuerung und die Home-Assistant-Anbindung sollen über ein zentrales Webmenü konfigurierbar sein. Die erste Alpha-Version unterstützt bereits den lesenden Zugriff auf eine SMB-Freigabe mit NAS-Benutzer und Passwort. Bilddateien werden bei Bedarf vom NAS gelesen, nicht vollständig auf den Raspberry kopiert. Alle übrigen Ziele sind oben nach Entwicklungsstand dokumentiert.
 
 ## License
 
 A license has not yet been selected. Public visibility alone does not grant open-source reuse rights; licensing will be decided before the first release.
+

@@ -1,0 +1,21 @@
+[Unit]
+Description=PiFrame local HDMI kiosk (experimental on Raspberry Pi OS Lite)
+After=piframe.service systemd-user-sessions.service
+Wants=piframe.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=piframe-display
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Environment=XDG_SESSION_TYPE=wayland
+ExecStart=/usr/local/bin/piframe-kiosk
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Anzeige · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Konfiguration</p><h1>Diashow &amp; Bildinformationen</h1></div></div>
+<form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<div class="dashboard-grid">
+<section class="card form">
+<h2>Diashow</h2>
+<label>Bilddauer (Sekunden)<input type="number" name="interval" min="5" max="600" required value="{{ s.interval }}"></label>
+<label class="check"><input name="shuffle" type="checkbox" {% if s.shuffle %}checked{% endif %}>Zufällige Wiedergabe</label>
+<label>Bildskalierung<select name="fit"><option value="contain" {% if s.fit=="contain" %}selected{% endif %}>Vollständiges Bild</option><option value="cover" {% if s.fit=="cover" %}selected{% endif %}>Bildschirm ausfüllen</option></select></label>
+<h2>NAS &amp; Speicher</h2>
+<label>Zwischenspeicher (MB, 0 = aus)<input type="number" name="cache_mb" value="{{ s.cache_mb }}" min="0" max="512"></label>
+<label>Ordnerprüfung (Minuten)<input type="number" name="scan_minutes" value="{{ s.scan_minutes }}" min="5" max="1440"></label>
+<p class="muted">Der Index enthält Dateinamen und Metadaten. Die Bilddateien verbleiben auf dem NAS.</p>
+</section>
+<section class="card form">
+<h2>Metadaten</h2>
+<label class="check"><input name="overlay" type="checkbox" {% if s.overlay %}checked{% endif %}>Bildinformationen anzeigen</label>
+<div class="checkbox-grid">{% for key,label in fields.items() %}<label class="check"><input name="fields" type="checkbox" value="{{ key }}" {% if key in s.fields %}checked{% endif %}>{{ label }}</label>{% endfor %}</div>
+<label class="check"><input name="flag" type="checkbox" {% if s.flag %}checked{% endif %}>Landesflagge anzeigen</label>
+<label>Ordneranzeige<select name="folder_mode">{% for value,label in [('direct','Direkter Ordner'),('parent','Übergeordneter Ordner'),('path','Relativer Ordnerpfad'),('none','Nicht anzeigen')] %}<option value="{{ value }}" {% if s.folder_mode==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Position<select name="position">{% for value,label in [('bottom-left','Unten links'),('bottom-right','Unten rechts'),('top-left','Oben links'),('top-right','Oben rechts')] %}<option value="{{ value }}" {% if s.position==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<div class="form-grid"><label>Deckkraft (%)<input type="number" name="opacity" min="0" max="100" value="{{ s.opacity }}"></label><label>Schriftgröße (px)<input type="number" name="font_size" min="12" max="64" value="{{ s.font_size }}"></label></div>
+<label>Infodauer (Sekunden, 0 = immer)<input type="number" name="duration" min="0" max="600" value="{{ s.duration }}"></label>
+</section></div><div><button>Speichern</button></div></form>
+{% endblock %}

@@ -1,0 +1,21 @@
+[Unit]
+Description=PiFrame web administration and image service
+After=network.target
+
+[Service]
+Type=simple
+User=piframe
+Group=piframe
+WorkingDirectory=/opt/piframe
+Environment=PIFRAME_DATA=/var/lib/piframe
+ExecStart=/opt/piframe/venv/bin/python -m piframe
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/piframe
+[Install]
+WantedBy=multi-user.target

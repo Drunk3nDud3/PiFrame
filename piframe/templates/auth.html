@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ "Einrichtung" if setup else "Anmeldung" }} · PiFrame{% endblock %}
+{% block content %}
+<section class="auth card">
+<h1>{{ "Bilderrahmen einrichten" if setup else "Willkommen zurück" }}</h1>
+<p class="muted">{{ "Nutze den einmaligen Einrichtungscode, den der Installer anzeigt." if setup else "Melde dich zur Verwaltung deines Bilderrahmens an." }}</p>
+<form method="post" class="form">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+{% if setup %}<label>Einrichtungscode<input name="token" autocomplete="off" required></label>{% endif %}
+<label>Administrator-Passwort<input type="password" name="password" autocomplete="{{ 'new-password' if setup else 'current-password' }}" required {% if setup %}minlength="12"{% endif %}></label>
+{% if setup %}<label>Passwort bestätigen<input type="password" name="confirmation" autocomplete="new-password" minlength="12" required></label>{% endif %}
+<button type="submit">{{ "Einrichtung starten" if setup else "Anmelden" }}</button></form>
+</section>
+{% endblock %}

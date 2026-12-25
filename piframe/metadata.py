@@ -1,0 +1,139 @@
+from io import BytesIO
+from pathlib import PurePosixPath
+import gettext
+import tempfile
+import pycountry
+from PIL import Image, ImageOps, IptcImagePlugin, ExifTags
+
+MAX_BYTES = 100 * 1024 * 1024
+Image.MAX_IMAGE_PIXELS = 65_000_000
+
+def clean(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace").strip("\x00 ")[:1000]
+    if isinstance(value, (list, tuple)):
+        return ", ".join(clean(x) for x in value)[:1000]
+    if isinstance(value, dict):
+        return ", ".join(clean(v) for k, v in value.items() if not k.startswith("@"))[:1000]
+    return str(value or "").strip("\x00 ")[:1000]
+
+def coords(gps):
+    def degrees(values, ref):
+        d, m, s = [float(v) for v in values]
+        return (d + m/60 + s/3600) * (-1 if ref in ("S", "W", b"S", b"W") else 1)
+    try:
+        if gps[1] not in ("N", "S", b"N", b"S") or gps[3] not in ("E", "W", b"E", b"W"):
+            return {}
+        lat, lon = degrees(gps[2], gps[1]), degrees(gps[4], gps[3])
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            return {"latitude": lat, "longitude": lon}
+    except (KeyError, ValueError, TypeError, ZeroDivisionError, OverflowError):
+        pass
+    return {}
+
+def extract(image):
+    result = {"width": image.width, "height": image.height}
+    exif = image.getexif()
+    try:
+        tags = {**dict(exif), **dict(exif.get_ifd(ExifTags.IFD.Exif))}
+    except (KeyError, ValueError, TypeError, OSError):
+        tags = dict(exif)
+    fields = {"date": tags.get(36867) or tags.get(306), "camera": tags.get(272),
+              "creator": tags.get(315), "description": tags.get(270)}
+    for key, value in fields.items():
+        if value:
+            result[key] = clean(value)
+    try:
+        result.update(coords(exif.get_ifd(ExifTags.IFD.GPSInfo)))
+    except (KeyError, ValueError, TypeError, OSError):
+        pass
+    try:
+        iptc = IptcImagePlugin.getiptcinfo(image) or {}
+        for tag, key in {(2,5):"title",(2,120):"description",(2,80):"creator",
+                         (2,90):"place",(2,101):"country_name",(2,100):"country"}.items():
+            if iptc.get(tag):
+                result[key] = clean(iptc[tag])
+    except (ValueError, TypeError, OSError):
+        pass
+    try:
+        def visit(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    key = k.split(":")[-1].lower()
+                    mapped = {"title":"title", "description":"description", "creator":"creator",
+                              "city":"place","country":"country_name","countrycode":"country",
+                              "datetimeoriginal":"date"}.get(key)
+                    if mapped and clean(v):
+                        result[mapped] = clean(v)
+                    elif isinstance(v, (dict,list)):
+                        visit(v)
+            elif isinstance(node, list):
+                for child in node:
+                    visit(child)
+        visit(image.getxmp())
+    except Exception:
+        # Invalid embedded XMP must not make an otherwise valid photo unusable.
+        pass
+    code = result.get("country","").upper()
+    country = pycountry.countries.get(alpha_2=code) if len(code)==2 else (
+        pycountry.countries.get(alpha_3=code) if len(code)==3 else None)
+    if country:
+        result["country"] = country.alpha_2
+    else:
+        result.pop("country", None)
+    return result
+
+def render(stream):
+    # Limit decompression and input size; spill large source files to a temporary file.
+    with tempfile.SpooledTemporaryFile(max_size=4*1024*1024) as tmp:
+        total = 0
+        while chunk := stream.read(1024*1024):
+            total += len(chunk)
+            if total > MAX_BYTES:
+                raise ValueError("Image exceeds 100 MB")
+            tmp.write(chunk)
+        tmp.seek(0)
+        with Image.open(tmp) as img:
+            if img.width * img.height > Image.MAX_IMAGE_PIXELS:
+                raise ValueError("Image exceeds pixel limit")
+            meta = extract(img)
+            img = ImageOps.exif_transpose(img)
+            img.thumbnail((1920,1920), Image.Resampling.LANCZOS)
+            rgb = Image.new("RGB", img.size, (16,16,16))
+            if "A" in img.getbands() or "transparency" in img.info:
+                rgba = img.convert("RGBA")
+                rgb.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                rgb.paste(img.convert("RGB"))
+            out = BytesIO()
+            rgb.save(out,"JPEG",quality=88,optimize=True)
+            return out.getvalue(), meta
+
+def country_label(code, fallback="", lang="de"):
+    country = pycountry.countries.get(alpha_2=code.upper()) if len(code)==2 else None
+    if not country:
+        return fallback, ""
+    name = gettext.translation("iso3166-1", pycountry.LOCALES_DIR, languages=[lang], fallback=True).gettext(country.name)
+    flag = "".join(chr(0x1F1E6+ord(c)-65) for c in country.alpha_2)
+    return name, flag
+
+def overlay(photo, settings):
+    if not photo or not settings["overlay"]:
+        return []
+    meta = photo["meta"]
+    name, flag = country_label(meta.get("country",""), meta.get("country_name",""))
+    parts = PurePosixPath(photo["relative"]).parts[:-1]
+    mode = settings["folder_mode"]
+    folder = (parts[-1] if parts else "") if mode=="direct" else (
+        parts[-2] if len(parts)>1 else "") if mode=="parent" else (
+        " / ".join(parts) if mode=="path" else "")
+    items = {
+        "title": meta.get("title",""), "date": meta.get("date","").replace(":", "-",2)
+                    if meta.get("date","")[:4].isdigit() and meta.get("date","")[4:5]==":" else meta.get("date",""),
+        "country": " ".join(x for x in [flag if settings["flag"] else "",name] if x),
+        "place": meta.get("place",""), "folder": folder, "creator": meta.get("creator",""),
+        "description": meta.get("description",""), "camera": meta.get("camera",""),
+        "filename": PurePosixPath(photo["relative"]).name,
+        "resolution": f'{meta["width"]} × {meta["height"]}' if meta.get("width") else "",
+    }
+    return [{"kind": key, "text": items[key]} for key in settings["fields"] if items.get(key)]

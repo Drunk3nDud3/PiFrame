@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Home Assistant · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Smart Home</p><h1>Home Assistant / MQTT</h1></div></div>
+<section class="card narrow">
+<p>PiFrame registriert sich bei Home Assistant per MQTT Discovery. In dieser Vorabversion sind Bildanzeige, Pause, Metadaten, Bilddauer, Bildwechsel und Indexierung steuerbar. Die Bildanzeige wird dabei schwarz; ein hardwareseitiger HDMI-Standby ist noch nicht implementiert.</p>
+<form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<label class="check"><input name="enabled" type="checkbox" {% if cfg.enabled %}checked{% endif %}>MQTT aktivieren</label>
+<label>Gerätename<input name="name" value="{{ cfg.name }}"></label>
+<div class="form-grid"><label>MQTT-Broker<input name="host" value="{{ cfg.host }}" placeholder="homeassistant.local"></label><label>Port<input type="number" name="port" min="1" max="65535" value="{{ cfg.port }}"></label></div>
+<div class="form-grid"><label>Benutzername<input name="username" value="{{ cfg.username }}"></label><label>Passwort<input type="password" name="password" autocomplete="new-password" placeholder="{{ 'Gespeichert' if saved_password else 'Optional' }}"></label></div>
+<label class="check"><input name="tls" type="checkbox" {% if cfg.tls %}checked{% endif %}>TLS aktivieren (Broker-Zertifikat erforderlich)</label>
+<p class="muted">Nur Status und Steuerung werden übermittelt, keine GPS-Daten, Bilder oder Dateinamen. Nutze einen eigenen Broker-Benutzer und geeignete MQTT-Zugriffsregeln.</p>
+<button>Speichern</button></form></section>
+{% endblock %}
