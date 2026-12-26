@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Bildinformationen · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><a href="{{ url_for('photos') }}">← Alle Fotos</a><h1>Bildinformationen</h1><p class="muted">{{ p.relative }}</p></div></div>
+<div class="dashboard-grid"><section class="card"><img class="photo-view" src="{{ url_for('media',ident=p.id) }}" alt="Bildvorschau"><p class="muted">Metadaten werden beim ersten Anzeigen des Bildes ausgelesen. Anschließend ggf. neu laden.</p><dl>{% for key,value in p.meta.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>
+<section class="card"><form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="secondary" name="action" value="favorite">{{ "★ Favorit entfernen" if p.favorite else "☆ Zu Favoriten hinzufügen" }}</button></form><h2>Manuelle Ergänzungen</h2><p class="muted">Das Original auf dem NAS bleibt unverändert. Leere Felder verwenden wieder die automatisch ermittelten Informationen.</p><form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}"><label>Bildtitel<input name="title" value="{{ p.meta.get('title','') }}"></label><label>Aufnahmeort<input name="place" value="{{ p.meta.get('place','') }}"></label><label>Land (ISO-Code, z. B. DE, SE, DK)<input name="country" maxlength="2" value="{{ p.meta.get('country','') }}"></label><button>Speichern</button></form></section></div>
+{% endblock %}

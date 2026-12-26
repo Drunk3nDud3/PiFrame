@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Fotos · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Bibliothek</p><h1>Fotos</h1><p class="muted">{{ count }} Dateien im Index</p></div></div>
+<section class="card"><form class="controls" method="get"><input name="q" value="{{ q }}" placeholder="Dateinamen oder Ordner suchen" aria-label="Suchen"><label class="check"><input type="checkbox" name="favorites" value="1" {% if favorites %}checked{% endif %}>Nur Favoriten</label><button>Suchen</button></form>
+<div class="file-list">{% for p in photos %}<a href="{{ url_for('photo',ident=p.id) }}"><span class="file-icon">▧</span><span>{{ p.source_name }} / {{ p.relative }}</span><span class="muted">Bearbeiten →</span></a>{% else %}<p>Keine Fotos im Index. Prüfe die Bildquelle und starte einen Scan.</p>{% endfor %}</div>
+<div class="controls">{% if page>1 %}<a class="button secondary" href="{{ url_for('photos',page=page-1,q=q,favorites=1 if favorites else 0) }}">Zurück</a>{% endif %}{% if page*100<count %}<a class="button secondary" href="{{ url_for('photos',page=page+1,q=q,favorites=1 if favorites else 0) }}">Weiter</a>{% endif %}</div></section>
+{% endblock %}

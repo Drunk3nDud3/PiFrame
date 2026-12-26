@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Bildquelle · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Speicher</p><h1>{{ "Neue Bildquelle" if source_id=="new" else "Bildquelle bearbeiten" }}</h1></div></div>
+<div class="card narrow">
+<p>PiFrame liest deine vorhandene Bildsammlung. Es werden keine Bilder auf dem NAS verändert oder gelöscht.</p>
+<form method="post" class="form">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+<label>Quellenname<input name="name" value="{{ source.name }}" placeholder="z. B. Urlaubsarchiv" required></label>
+<label class="check"><input type="checkbox" name="enabled" {% if source.enabled %}checked{% endif %}>Quelle aktivieren</label>
+<label>Quelle<select name="kind" id="source-kind"><option value="smb" {% if source.kind=="smb" %}selected{% endif %}>Netzwerkfreigabe (SMB/NAS)</option><option value="local" {% if source.kind=="local" %}selected{% endif %}>Lokaler Ordner</option></select></label>
+<div id="smb-fields" class="form">
+<div class="form-grid"><label>NAS-Adresse<input name="host" value="{{ source.host }}" placeholder="nas.local" maxlength="253"></label>
+<label>Freigabename<input name="share" value="{{ source.share }}" placeholder="Fotos"></label></div>
+<label>Unterordner (optional)<input name="folder" value="{{ source.folder }}" placeholder="Urlaub/2026"></label>
+<div class="form-grid"><label>NAS-Benutzer<input name="username" value="{{ source.username }}" autocomplete="username"></label>
+<label>NAS-Passwort<input name="password" type="password" autocomplete="new-password" placeholder="{{ 'Gespeichert für bisherigen Server/Benutzer' if saved_password else 'Passwort eingeben' }}"></label></div>
+<label class="check"><input type="checkbox" name="encrypt" {% if source.encrypt %}checked{% endif %}> SMB3-Verschlüsselung verlangen (empfohlen)</label>
+<p class="muted">Nutze einen eigenen NAS-Benutzer mit ausschließlich Leserechten in der Foto-Freigabe. SMB-Signierung ist verpflichtend.</p>
+</div>
+<p class="muted" id="local-fields">Lokaler Fotoordner: <code>{{ local_folder }}</code></p>
+<div class="controls"><button type="submit" class="secondary" name="action" value="test">Verbindung testen</button><button type="submit" name="action" value="save">Speichern &amp; einlesen</button></div>
+</form>
+{% if source_id!="new" %}<form method="post" action="{{ url_for('source_remove',source_id=source_id) }}" class="controls"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="secondary" type="submit">Quelle entfernen (Originale bleiben erhalten)</button></form>{% endif %}
+</div><script src="{{ url_for('static',filename='source.js') }}" defer></script>
+{% endblock %}

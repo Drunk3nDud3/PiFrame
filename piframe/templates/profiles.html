@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Anzeigeprofile · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Darstellung</p><h1>Anzeigeprofile</h1></div></div>
+<div class="dashboard-grid">
+<section class="card form"><h2>Aktuelle Einstellungen speichern</h2><p class="muted">Bilddauer, Quellen- und Albumauswahl, Favoritenfilter, Bildqualität und Metadatenlayout werden gemeinsam gespeichert. Zugangsdaten, Cache und Zeitplan bleiben unabhängig.</p>
+<form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf() }}"><label>Profilname<input name="name" maxlength="80" placeholder="z. B. Urlaub oder Abendmodus" required></label><p class="muted">Ein vorhandenes Profil mit demselben Namen wird ersetzt.</p><button name="action" value="save">Aktuelles Profil speichern</button></form></section>
+<section class="card"><h2>Gespeicherte Profile</h2>
+{% for p in profiles %}<div class="profile-item"><h3>{{ p.name }}</h3><p class="muted">{{ p.settings.interval }} s · {{ p.settings.quality }} · {{ "Nur Favoriten" if p.settings.favorites_only else "Alle ausgewählten Fotos" }}</p>
+<form method="post" class="controls"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="profile" value="{{ p.id }}"><button name="action" value="apply">Aktivieren</button><button name="action" value="delete" class="secondary">Entfernen</button></form></div>{% else %}<p>Du hast noch keine Profile gespeichert.</p>{% endfor %}
+</section></div>
+{% endblock %}

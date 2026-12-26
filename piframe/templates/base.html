@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}PiFrame{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
+</head>
+<body>
+<header><a class="brand" href="{{ url_for('dashboard') }}"><span class="logo">▧</span> PiFrame</a>
+{% if authenticated %}<nav aria-label="Hauptnavigation">
+<a href="{{ url_for('dashboard') }}">Übersicht</a><a href="{{ url_for('source_settings') }}">Bildquelle</a>
+<a href="{{ url_for('settings') }}">Anzeige</a><a href="{{ url_for('schedule_settings') }}">Zeitplan</a><a href="{{ url_for('profile_settings') }}">Profile</a><a href="{{ url_for('photos') }}">Fotos</a>
+<a href="{{ url_for('mqtt_settings') }}">Integration</a><a href="{{ url_for('system_settings') }}">System</a>
+<a href="{{ url_for('frame') }}" target="_blank" rel="noopener">Bilderrahmen ↗</a></nav>
+{% if password_protected %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet">Abmelden</button></form>{% endif %}{% endif %}
+</header>
+<main>
+{% for category,message in get_flashed_messages(with_categories=true) %}<p role="status" class="notice {{ category }}">{{ message }}</p>{% endfor %}
+{% block content %}{% endblock %}
+</main>
+<footer>PiFrame · {{ version }} · Lokal betrieben</footer>
+</body></html>

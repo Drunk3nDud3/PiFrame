@@ -1,0 +1,15 @@
+[Unit]
+Description=Recover interrupted PiFrame update before application starts
+Before=piframe.service piframe-kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+User=root
+UMask=0077
+WorkingDirectory=/opt/piframe/updater
+ExecStart=/opt/piframe/venv/bin/python -I /opt/piframe/updater/updater_runner.py --recover
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

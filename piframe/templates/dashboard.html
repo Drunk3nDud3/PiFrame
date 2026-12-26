@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Übersicht · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">Bilderrahmen</p><h1>Übersicht</h1></div><a class="button secondary" href="{{ url_for('source_settings') }}">Bildquelle konfigurieren</a></div>
+{% if not password_protected %}<p class="notice">Die Webverwaltung ist ohne Passwort im Heimnetz erreichbar. <a href="{{ url_for('security_settings') }}">Passwortschutz einrichten</a></p>{% endif %}
+<section class="stats">
+<div class="card"><span class="muted">Fotos in der Wiedergabe</span><strong id="photo-count">{{ state.count }}</strong></div>
+<div class="card"><span class="muted">Bildquelle</span><strong>{{ sources|length }} Quellen</strong></div>
+<div class="card"><span class="muted">Indexierung</span><strong id="scan-state">{{ state.scan.state }}</strong><small id="scan-detail">{{ state.scan.message }}</small></div>
+</section>
+<div class="dashboard-grid">
+<section class="card">
+<h2>Aktuelle Anzeige</h2>
+<div class="preview"><img id="preview-image" alt="" {% if state.current and state.display %}src="{{ url_for('media',ident=state.current) }}"{% endif %}><p id="preview-empty">Noch kein Bild verfügbar</p><div id="preview-meta" class="preview-meta"></div></div>
+<button type="button" class="secondary" id="favorite">☆ Favorit</button>
+<p id="schedule-status" class="muted">{% if state.schedule_enabled %}Zeitplan aktiv{% endif %}</p>
+<div id="player-message" class="muted" role="status"></div>
+<div class="controls"><button type="button" class="secondary" data-action="previous">← Zurück</button><button type="button" id="play" data-action="play">Pause</button><button type="button" class="secondary" data-action="next">Weiter →</button></div>
+<div class="controls"><button type="button" class="secondary" id="display" data-action="display">Anzeige ausschalten</button><button type="button" class="secondary" data-action="scan">NAS-Ordner neu einlesen</button></div>
+</section>
+<section class="card">
+<h2>Wiedergabe</h2>
+<p class="muted">Quellen für die Diashow auswählen</p>
+<label class="check"><input id="all-sources" type="checkbox" {% if settings.source_ids is none %}checked{% endif %}>Alle aktiven Quellen</label>
+{% for s in sources if s.enabled %}<label class="check"><input class="source-choice" type="checkbox" value="{{ s.id }}" {% if s.selected %}checked{% endif %}>{{ s.name }}</label>{% endfor %}
+<button class="secondary" id="apply-sources" type="button">Quellenauswahl übernehmen</button>
+<label class="check"><input id="favorites-only" type="checkbox" {% if settings.favorites_only %}checked{% endif %}>Nur Favoriten</label>
+<label>Aktives Album<select id="album"><option value="">Alle Bilder</option>{% for album in albums %}<option value="{{ album }}" {% if album==settings.album %}selected{% endif %}>{{ album }}</option>{% endfor %}</select></label>
+<p class="muted">Neue Ordner werden beim nächsten Einlesen erkannt. Fotos werden nur bei Bedarf vom NAS geladen.</p>
+<dl><dt>Bildwechsel</dt><dd>{{ settings.interval }} Sekunden</dd><dt>Zwischenspeicher</dt><dd>{{ settings.cache_mb }} MB</dd><dt>Darstellung</dt><dd>{{ "Einpassen" if settings.fit=="contain" else "Ausfüllen" }}</dd></dl>
+<a class="button secondary" href="{{ url_for('settings') }}">Darstellung einstellen</a>
+</section></div>
+<meta name="csrf" content="{{ csrf() }}">
+<script src="{{ url_for('static',filename='dashboard.js') }}" defer></script>
+{% endblock %}
