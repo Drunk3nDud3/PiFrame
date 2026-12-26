@@ -135,7 +135,15 @@ def overlay(photo, settings):
     if not photo or not settings["overlay"]:
         return []
     meta = photo["meta"]
-    name, flag = country_label(meta.get("country",""), meta.get("country_name",""))
+    code=meta.get("country","")
+    country_fallback=meta.get("country_name","")
+    geo_allowed=settings.get("geolocate",False)
+    inferred_country=geo_allowed and not (code or country_fallback) and bool(meta.get("geo_country"))
+    name,flag=country_label(code or (meta.get("geo_country","") if inferred_country else ""),country_fallback)
+    if inferred_country and name:name+=" (geschätzt)"
+    place=meta.get("place","")
+    if geo_allowed and not place and meta.get("geo_place") and (not code or code==meta.get("geo_nearest_country")):
+        place="Nähe "+meta["geo_place"]+" (geschätzt)"
     parts = PurePosixPath(photo["relative"]).parts[:-1]
     mode = settings["folder_mode"]
     folder = (parts[-1] if parts else "") if mode=="direct" else (
@@ -145,7 +153,7 @@ def overlay(photo, settings):
         "source": photo.get("source_name",""), "title": meta.get("title",""), "date": meta.get("date","").replace(":", "-",2)
                     if meta.get("date","")[:4].isdigit() and meta.get("date","")[4:5]==":" else meta.get("date",""),
         "country": " ".join(x for x in [flag if settings["flag"] else "",name] if x),
-        "place": meta.get("place",""), "folder": folder, "creator": meta.get("creator",""),
+        "place": place, "folder": folder, "creator": meta.get("creator",""),
         "description": meta.get("description",""), "camera": meta.get("camera",""),
         "filename": PurePosixPath(photo["relative"]).name,
         "resolution": f'{meta["width"]} × {meta["height"]}' if meta.get("width") else "",

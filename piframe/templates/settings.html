@@ -18,6 +18,7 @@
 </section>
 <section class="card form">
 <h2>Metadaten</h2>
+<label class="check"><input name="geolocate" type="checkbox" {% if s.geolocate %}checked{% endif %}>GPS-Ort offline ungefähr bestimmen</label><p class="muted">GeoNames: nächster bekannter Ort bis 70 km; keine GPS-Daten werden übertragen. Schätzungen werden gekennzeichnet, unsichere Landesgrenzen nicht behauptet. <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames (CC BY)</a>.</p>
 <label class="check"><input name="overlay" type="checkbox" {% if s.overlay %}checked{% endif %}>Bildinformationen anzeigen</label>
 <div class="checkbox-grid">{% for key,label in fields.items() %}<label class="check"><input name="fields" type="checkbox" value="{{ key }}" {% if key in s.fields %}checked{% endif %}>{{ label }}</label>{% endfor %}</div>
 <label class="check"><input name="flag" type="checkbox" {% if s.flag %}checked{% endif %}>Landesflagge anzeigen</label>

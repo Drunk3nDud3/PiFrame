@@ -11,6 +11,7 @@ import time
 
 from .metadata import render, overlay
 from .schedule import allowed
+from .geo import Geocoder
 from .profiles import apply as apply_profile
 from .source import Source, MAX_FILES, identity
 
@@ -19,6 +20,7 @@ log=logging.getLogger(__name__)
 class Engine:
     def __init__(self,store):
         self.store=store
+        self.geocoder=Geocoder(store.base)
         self.lock=threading.RLock()
         self.media_lock=threading.Lock()
         self.scanning=False
@@ -150,6 +152,14 @@ class Engine:
             current=self.playlist[self.index] if self.playlist else None
             photo=self.store.photo(current) if current else None
             if photo:
+                if settings["geolocate"]:
+                    if not (photo["meta"].get("place") and photo["meta"].get("country")):
+                        extra=self.geocoder.resolve(photo["automatic"])
+                        if extra:
+                            # Only update the automatically extracted data, never manual overrides.
+                            automatic={**photo["automatic"],**extra}
+                            self.store.metadata(photo["id"],photo["signature"],automatic)
+                            photo["meta"]={**automatic,**photo["manual"]}
                 photo["source_name"]=next((s["name"] for s in self.sources() if identity(s)==photo["source"]),"")
             next_id=self.playlist[(self.index+1)%len(self.playlist)] if self.playlist else None
             return {"display":self.display,"playing":self.playing,"count":len(self.playlist),

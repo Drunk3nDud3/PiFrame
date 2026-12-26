@@ -1,4 +1,4 @@
-"""Release discovery and signed archive verification (no installation/execution)."""
+"""Release discovery, signed archive verification and unprivileged update queue."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -6,6 +6,10 @@ import re
 import stat
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit,quote
+import os
+import tempfile
+from pathlib import Path
 import zipfile
 from pathlib import PurePosixPath
 from cryptography.hazmat.primitives import serialization
@@ -38,6 +42,12 @@ def check_release(installed,opener=urllib.request.urlopen):
         latest=version_key(tag)
         if latest[3]!=3:raise ValueError("Not a stable version")
         result.update(state="checked",version=tag,available=latest>version_key(installed))
+        for asset in release.get("assets",[]):
+            if isinstance(asset,dict) and asset.get("name")=="PiFrame-update.zip":
+                url=asset.get("browser_download_url","")
+                if valid_asset(url,tag) and isinstance(asset.get("size"),int) and asset["size"]<=MAX_ARCHIVE:
+                    result["asset"]=url
+                    break
     except urllib.error.HTTPError as error:
         if error.code==404:result.update(state="no_release")
     except (OSError,ValueError,TypeError,KeyError,AttributeError):pass
@@ -87,3 +97,62 @@ def verify_bundle(stream,public_key,installed):
                 while chunk:=part.read(64*1024):digest.update(chunk)
             if digest.hexdigest()!=expected:raise ValueError("File checksum mismatch")
         return {"version":version,"files":len(files)}
+
+
+def valid_asset(url,tag):
+    try:
+        version_key(tag)
+        u=urlsplit(url)
+        return u.scheme=="https" and u.netloc=="github.com" and not u.query and not u.fragment and u.path=="/Drunk3nDud3/PiFrame/releases/download/"+quote(tag,safe="")+"/PiFrame-update.zip"
+    except (ValueError,TypeError,AttributeError):return False
+
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        u=urlsplit(newurl)
+        if u.scheme!="https" or u.hostname not in {"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"} or u.username or u.password or u.port not in (443,None):
+            raise ValueError("Unexpected update redirect")
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def download_asset(url,tag,opener=None):
+    if not valid_asset(url,tag):raise ValueError("Invalid release asset")
+    opener=opener or urllib.request.build_opener(SafeRedirect())
+    req=urllib.request.Request(url,headers={"User-Agent":"PiFrame-update","Accept":"application/octet-stream"})
+    temp=tempfile.SpooledTemporaryFile(max_size=512*1024)
+    try:
+        with opener.open(req,timeout=20) as response:
+            total=0
+            while chunk:=response.read(128*1024):
+                total+=len(chunk)
+                if total>MAX_ARCHIVE:raise ValueError("Update too large")
+                temp.write(chunk)
+        temp.seek(0)
+        return temp
+    except Exception:temp.close();raise
+
+def enqueue(stream,public_key,installed,inbox,expected=None):
+    """Precheck exact uploaded bytes, then atomically queue; root re-verifies independently."""
+    inbox=Path(inbox)
+    if not inbox.is_dir():raise ValueError("Updater not installed")
+    fd,temp=tempfile.mkstemp(dir=inbox,prefix=".incoming-")
+    try:
+        with os.fdopen(fd,"w+b") as output:
+            total=0
+            while chunk:=stream.read(128*1024):
+                total+=len(chunk)
+                if total>MAX_ARCHIVE:raise ValueError("Package exceeds limit")
+                output.write(chunk)
+            output.flush();os.fsync(output.fileno());output.seek(0)
+            info=verify_bundle(output,public_key,installed)
+            if expected and version_key(info["version"])!=version_key(expected):raise ValueError("Release tag mismatch")
+        os.link(temp,inbox/"request.zip") # fails without overwriting an existing queued job
+        return info
+    finally:Path(temp).unlink(missing_ok=True)
+
+def job_status(status_dir):
+    try:
+        path=Path(status_dir)/"status.json"
+        if path.stat().st_size>64*1024:return {}
+        data=json.loads(path.read_text())
+        if isinstance(data,dict):return data
+    except (OSError,ValueError):pass
+    return {}

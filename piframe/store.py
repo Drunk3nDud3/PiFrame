@@ -16,7 +16,7 @@ DEFAULT = {
                  "overlay": True, "fields": ["title", "country", "place", "date", "folder"],
                  "flag": True, "folder_mode": "path", "position": "bottom-left",
                  "opacity": 65, "font_size": 24, "duration": 0, "cache_mb": 32,
-                 "scan_minutes": 60, "quality": "economy", "prefetch": False, "source_ids": None, "favorites_only": False},
+                 "scan_minutes": 60, "quality": "economy", "prefetch": False, "source_ids": None, "favorites_only": False, "geolocate": True},
     "mqtt": {"enabled": False, "host": "", "port": 1883, "username": "",
              "password": "", "tls": False, "name": "PiFrame"},
     "password_hash": "",
@@ -198,7 +198,9 @@ class Store:
         if row is None:
             return None
         row = dict(row)
-        row["meta"] = {**json.loads(row["meta"]), **json.loads(row.pop("manual") or "{}")}
+        row["automatic"] = json.loads(row["meta"])
+        row["manual"] = json.loads(row["manual"] or "{}")
+        row["meta"] = {**row["automatic"], **row["manual"]}
         return row
 
     def metadata(self, ident, signature, meta):

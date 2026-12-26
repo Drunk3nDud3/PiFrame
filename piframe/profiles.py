@@ -5,7 +5,7 @@ import secrets
 from .store import DEFAULT
 
 KEYS=("interval","shuffle","fit","album","overlay","fields","flag","folder_mode","position",
-      "opacity","font_size","duration","quality","prefetch","source_ids","favorites_only")
+      "opacity","font_size","duration","quality","prefetch","source_ids","favorites_only","geolocate")
 
 def clean_settings(data,base=None,profile=False):
     if not isinstance(data,dict):raise ValueError("Invalid settings")

@@ -110,7 +110,7 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(self.store.config()["sources"][0]["password"],"")
 
     @staticmethod
-    def bundle(key,version="0.1.0-alpha.4",tamper=False,unsafe=False):
+    def bundle(key,version="0.1.0-alpha.5",tamper=False,unsafe=False):
         files={"piframe/__init__.py":b"VERSION","piframe/__main__.py":b"CODE","requirements.txt":b"flask"}
         if unsafe:files["../escape.py"]=b"bad"
         manifest=json.dumps({"project":"PiFrame","schema":1,"version":version,
@@ -142,6 +142,23 @@ class SystemTests(unittest.TestCase):
                 "bundle":(self.bundle(key,tamper=True),"tampered.zip")},follow_redirects=True)
             self.assertIn("Updatepaket abgelehnt".encode(),r.data)
         self.assertEqual(self.store.config()["profiles"],[])
+
+    def test_signed_web_queue_and_health(self):
+        import os
+        from piframe import __version__
+        key=Ed25519PrivateKey.generate()
+        public=key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo)
+        keypath=Path(self.temp.name)/"test-verification-key.pem"
+        inbox=Path(self.temp.name)/"inbox";inbox.mkdir()
+        keypath.write_bytes(public)
+        with patch.dict(os.environ,{"PIFRAME_UPDATE_KEY":str(keypath),"PIFRAME_UPDATE_INBOX":str(inbox),"PIFRAME_UPDATE_STATUS":str(inbox)}):
+            r=self.client.post("/system/install-update",data={"csrf":self.csrf,"confirm":"on","bundle":(self.bundle(key),"signed-test.zip")},follow_redirects=True)
+            self.assertIn(b"zur Installation vorgemerkt",r.data)
+            self.assertTrue((inbox/"request.zip").exists())
+            r=self.client.post("/system/install-update",data={"csrf":self.csrf,"confirm":"on","bundle":(self.bundle(key),"duplicate.zip")},follow_redirects=True)
+            self.assertIn(b"Update nicht eingereiht",r.data)
+        self.assertEqual(self.client.get("/healthz").json,{"ok":True,"version":__version__})
+        self.assertEqual(self.client.get("/healthz",environ_base={"REMOTE_ADDR":"192.168.1.2"}).status_code,403)
 
     def test_release_check_and_system_auth(self):
         class Fake(io.BytesIO):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.4 — development snapshot
+
+- Optional offline GPS location estimates using a streaming GeoNames city-index import. Approximate place and country labels, with uncertain border countries suppressed; no GPS data sent to third parties.
+- Signed code-only online/offline update queuing from the authenticated web menu. Separate root-owned systemd updater re-verifies signature before staging.
+- Versioned application directories, persistent transaction journal, configuration/SQLite snapshots, health checks, automatic rollback and recovery at boot.
+- Reject dependency changes and untrusted download redirects. No project signing key or signed stable release yet; real systemd/ARM testing pending.
+- Thirty-one automated tests, including simulated update failures and recovery.
+
 ## 0.1.0-alpha.3 — development snapshot
 
 - Weekly display schedule with timezone/overnight rules and manual override.

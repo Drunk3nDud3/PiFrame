@@ -87,7 +87,7 @@ def create_app(base=None, start_worker=False):
     def protect():
         if request.method=="POST":
             if request.path=="/system/restore":request.max_content_length=backup.MAX_BACKUP+64*1024
-            if request.path=="/system/verify-update":request.max_content_length=update.MAX_ARCHIVE+64*1024
+            if request.path in ("/system/verify-update","/system/install-update"):request.max_content_length=update.MAX_ARCHIVE+64*1024
             token=request.headers.get("X-CSRF-Token") or request.form.get("csrf","")
             if not hmac.compare_digest(str(session.get("csrf","")),token) or not session.get("csrf"):
                 abort(403)
@@ -251,6 +251,7 @@ def create_app(base=None, start_worker=False):
                    "scan_minutes":number(form.get("scan_minutes"),5,1440),
                    "quality":choice(form.get("quality","economy"),["economy","balanced","full"]),
                    "prefetch":form.get("prefetch")=="on",
+                   "geolocate":form.get("geolocate")=="on",
                    "fields":[k for k in FIELDS if k in form.getlist("fields")]}
                 with engine.lock:
                     store.change("settings",s)
@@ -354,7 +355,8 @@ def create_app(base=None, start_worker=False):
         stats={"free_gb":round(usage.free/1024**3,1),"used_gb":round(usage.used/1024**3,1),
                "temp":temp,"load":load,"indexed":store.count()}
         return render_template("system.html",status=store.config()["update_check"],stats=stats,
-                               key_ready=key.is_file(),release_page=update.RELEASE_PAGE)
+                               key_ready=key.is_file(),release_page=update.RELEASE_PAGE,job=update.job_status(os.getenv("PIFRAME_UPDATE_STATUS","/var/lib/piframe-update-status")),
+                               installer_ready=Path(os.getenv("PIFRAME_UPDATE_INBOX","/var/lib/piframe-update-inbox")).is_dir())
 
     @app.post("/system/backup")
     @admin_required
@@ -403,6 +405,38 @@ def create_app(base=None, start_worker=False):
             log.warning("Update verification failed (%s)",type(exc).__name__)
             flash("Updatepaket abgelehnt: fehlender Vertrauensschlüssel, ungültige Signatur, Datei oder Version.","error")
         return redirect(url_for("system_settings"))
+
+    @app.post("/system/install-update")
+    @admin_required
+    def system_install_update():
+        try:
+            if request.form.get("confirm")!="on":raise ValueError("Update not confirmed")
+            key=Path(os.getenv("PIFRAME_UPDATE_KEY","/etc/piframe/update-public-key.pem"))
+            if not key.is_file() or key.stat().st_size>65536:raise ValueError("Missing signing key")
+            inbox=Path(os.getenv("PIFRAME_UPDATE_INBOX","/var/lib/piframe-update-inbox"))
+            job=update.job_status(os.getenv("PIFRAME_UPDATE_STATUS","/var/lib/piframe-update-status"))
+            if job.get("stage") in ("verifying","backup","installing","health_check","recovery_required"):
+                raise ValueError("Another update is running or recovery is pending")
+            if request.form.get("mode")=="online":
+                release=store.config()["update_check"]
+                if not release.get("available") or not release.get("asset"):raise ValueError("No signed release asset")
+                with update.download_asset(release["asset"],release["version"]) as file:
+                    update.enqueue(file,key.read_bytes(),__version__,inbox,expected=release["version"])
+            else:
+                file=request.files.get("bundle")
+                if file is None:raise ValueError("Missing package")
+                update.enqueue(file.stream,key.read_bytes(),__version__,inbox)
+            flash("Signiertes Paket zur Installation vorgemerkt. PiFrame startet während des Updates neu; bitte die Systemseite danach neu laden.","success")
+        except Exception as exc:
+            log.warning("Update queue failed (%s)",type(exc).__name__)
+            flash("Update nicht eingereiht. Prüfe Schlüssel, Paket, Versionsstand und laufende Updates.","error")
+        return redirect(url_for("system_settings"))
+
+    @app.get("/healthz")
+    def healthz():
+        if not local_player():abort(403)
+        with store.connect() as conn:conn.execute("SELECT COUNT(*) FROM photos").fetchone()
+        return jsonify({"ok":True,"version":__version__})
 
     @app.route("/integration",methods=["GET","POST"])
     @admin_required

@@ -1,12 +1,13 @@
 [Unit]
 Description=PiFrame web administration and image service
-After=network.target
+After=network.target piframe-update-recover.service
+Requires=piframe-update-recover.service
 
 [Service]
 Type=simple
 User=piframe
 Group=piframe
-WorkingDirectory=/opt/piframe
+WorkingDirectory=/opt/piframe/current
 Environment=PIFRAME_DATA=/var/lib/piframe
 ExecStart=/opt/piframe/venv/bin/python -m piframe
 Restart=on-failure
@@ -16,6 +17,6 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/piframe
+ReadWritePaths=/var/lib/piframe /var/lib/piframe-update-inbox
 [Install]
 WantedBy=multi-user.target

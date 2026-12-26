@@ -1,0 +1,15 @@
+[Unit]
+Description=Install a verified PiFrame code update
+After=piframe-update-recover.service
+Requires=piframe-update-recover.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+WorkingDirectory=/opt/piframe/updater
+ExecStartPre=/bin/sleep 3
+ExecStart=/opt/piframe/venv/bin/python -I /opt/piframe/updater/updater_runner.py
+TimeoutStartSec=300
+PrivateTmp=true
+NoNewPrivileges=true

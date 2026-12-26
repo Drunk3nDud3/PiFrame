@@ -2,7 +2,7 @@
 
 A self-hosted digital network photo frame for Raspberry Pi, designed to be managed entirely through a responsive web interface. PiFrame is intended to run locally without a mandatory cloud account or subscription.
 
-**Project status:** 0.1.0-alpha.3 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
+**Project status:** 0.1.0-alpha.4 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
 
 ## Try the development snapshot
 
@@ -18,26 +18,26 @@ python -m piframe --host 127.0.0.1 --port 8080
 
 Open `http://127.0.0.1:8080/`, enter the one-time setup code and create an administrator password of at least 12 characters. The setup page then offers an SMB/NAS connection test and the local demo photo folder (`data/local`). Use a dedicated read-only NAS account; enter its credentials directly in the web interface. Credentials are persisted in a local mode-0600 configuration file, not in GitHub or browser responses. They are **not encrypted at rest** in this alpha; protect the Pi's filesystem and backups. SMB signing is required; encryption is requested by default. SMB1 is not supported. Use SMB3 on the NAS.
 
-For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer is `sudo bash install.sh` (backend) or `sudo bash install.sh --kiosk-lite` (experimental lightweight SDL viewer without Chromium, recommended for older Pi models) or `sudo bash install.sh --kiosk` (experimental Cage/Chromium kiosk on tty1). Run only on a fresh test system after reviewing the script. It does not update or replace an existing installation. No automatic release updater is available yet. The optional kiosk service has not been tested on physical Pi hardware. A trusted local network is required; do not make port 8080 public. For remote administration over untrusted networks use a VPN/HTTPS setup instead. Keep NAS and MQTT access restricted to the minimum required privileges.
+For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer is `sudo bash install.sh` (backend) or `sudo bash install.sh --kiosk-lite` (experimental lightweight SDL viewer without Chromium, recommended for older Pi models) or `sudo bash install.sh --kiosk` (experimental Cage/Chromium kiosk on tty1). Run only on a fresh test system after reviewing the script. It does not replace an existing installation. Alpha.4 introduces a versioned installation layout and a signed code-only update service; earlier alpha layouts require a fresh test installation or an administrator-managed migration with backups. No signing key or stable release is published yet. The optional kiosk service has not been tested on physical Pi hardware. A trusted local network is required; do not make port 8080 public. For remote administration over untrusted networks use a VPN/HTTPS setup instead. Keep NAS and MQTT access restricted to the minimum required privileges.
 
-### Implemented in alpha.3
+### Implemented in alpha.4
 
 - One-time setup and authenticated web administration, CSRF protection.
 - Up to 32 independently named read-only local/SMB sources, each with its own server, share, subfolder and account, connection test, activation toggle and recursive background index. Select any combination of active sources in the dashboard. A failed scan of one source does not discard other sources' index or the last completed index of the failed source.
 - Favorites stored in SQLite; mark from the dashboard or photo detail, browse or play only favorites across the currently selected sources. Removing the source never deletes the originals.
 - NAS images read only when requested, downscaled after import, optional 0–512 MB bounded preview cache (default 32 MB).
 - Full-screen viewer, fit/fill, pause, next/previous, shuffle, album selection; black-screen display toggle (not hardware power).
-- EXIF orientation, date/camera/GPS, supported IPTC/XMP fields, optional folder and metadata overlays; German country names and local emoji flags from embedded country codes or manual country overrides. Automatic GPS-to-place reverse geocoding is **not yet implemented**.
+- EXIF orientation, date/camera/GPS, supported IPTC/XMP fields, optional folder and metadata overlays; German country names and local emoji flags from embedded country codes or manual country overrides. Optional offline GPS-to-place estimation using a local GeoNames city index; inferred country and place are explicitly labeled as estimates. Existing metadata and manual corrections take priority.
 - Optional MQTT discovery for display, playback, overlay, interval, next/previous and re-index commands. Album/metadata broadcasting is intentionally omitted in alpha. MQTT has been unit-tested with mocks, not a live Home Assistant instance.
 - Low-resource defaults: 1280×720 (or portrait equivalent), 32 MB bounded cache, prefetch off, hourly background scan, reduced-size JPEG decoding, disk-staged file index, compact playlist IDs and paginated gallery. Select 720p, 1080p or 1440p profiles in the web menu. Large non-JPEG inputs are bounded more strictly in economy mode.
 - Native SDL viewer with frame polling, display only redrawn on changes, no Chromium process. The optional local color emoji font provides flags; without it the ISO code is shown.
 - Weekly display schedule with timezone, overnight intervals, independent weekdays and manual override until the next scheduled state transition. The display is blanked in software; HDMI standby is not yet implemented.
 - Named display profiles (up to 24): snapshot and restore playback, source selection, favorites and overlay appearance.
-- System menu with available disk space, temperature where supported, index count and load average; manual stable-release lookup and signed offline package verification.
+- System menu with available disk space, temperature where supported, index count and load average; manual stable-release lookup, signed online/offline code-only installation, update status, health check, automatic rollback and interrupted-update recovery on boot.
 - Portable JSON backup/restore for source definitions, playback settings, schedules, profiles, favorites and manual metadata. Passwords, session/kiosk secrets, MQTT credentials and photographs are deliberately excluded. Restored SMB sources without matching existing credentials are disabled until re-enrolled.
 - Initial installer and systemd service templates; automated tests via `python -m unittest discover -s tests -v`.
 
-The UI is German in alpha. English translations, HEIC/video, physical display power, automatic signed update activation/rollback and full ARM32/ARM64 hardware validation remain planned. Twenty-three backend/SDL dummy-display tests passed locally. Browser screenshots, real NAS/MQTT, native HDMI and hardware acceptance tests are still pending. Raspberry Pi 3-class / 1 GB is the initial low-power target; Pi Zero 2 W and other 512 MB systems are experimental, and original ARMv6 Pi/Zero compatibility is not promised.
+The UI is German in alpha. English translations, HEIC/video, physical display power, manual rollback, dependency-changing updates and full ARM32/ARM64 hardware validation remain planned. Thirty-one backend/SDL dummy-display tests passed locally, including signed update activation and rollback with simulated services. Browser screenshots, real NAS/MQTT, native HDMI and hardware acceptance tests are still pending. Raspberry Pi 3-class / 1 GB is the initial low-power target; Pi Zero 2 W and other 512 MB systems are experimental, and original ARMv6 Pi/Zero compatibility is not promised.
 
 ## Planned features and long-term scope
 
@@ -51,7 +51,7 @@ The UI is German in alpha. English translations, HEIC/video, physical display po
 
 ### Photo information
 - Import EXIF, IPTC and XMP metadata, including title, description, creator, capture date, camera and GPS.
-- Optional reverse geocoding of photo coordinates, with locally cached results and explicit provider opt-in. Country flags stored locally using appropriately licensed assets.
+- Optional offline reverse geocoding of photo coordinates, with locally cached estimates. No external geocoding provider is used in this alpha. Country flags stored locally using appropriately licensed assets.
 - Independent controls for country, flag, region, town, date, time, camera, author and other fields.
 - Optional direct parent folder, higher-level folder or full relative folder path as an overlay or album title.
 - Configurable position, font, background opacity and display duration.
@@ -72,9 +72,17 @@ The UI is German in alpha. English translations, HEIC/video, physical display po
 - Sensors for online status, system health and currently displayed photo (photo metadata sharing opt-in).
 - Core playback will continue if Home Assistant or the MQTT broker is unavailable.
 
-## Signing update packages (maintainers, verification only)
+## Offline GPS location estimates
 
-The signed-package implementation in alpha.3 verifies a manifest and every payload file without extracting or executing the archive. It rejects unsigned, tampered, non-newer and unsafe-path archives. No update activation or automatic rollback exists yet. The public verification key is read from the administrator-managed `/etc/piframe/update-public-key.pem` (or an explicit `PIFRAME_UPDATE_KEY` deployment environment setting), never from the uploaded package. Keep the corresponding Ed25519 private key offline; no release signing key has been generated or published for this project.
+Enable or disable the location estimate under Anzeige in the web menu. If an image contains GPS coordinates but no matching embedded/manual place or country, PiFrame uses the locally installed GeoNames cities5000 dataset. It creates a small SQLite index locally (about 4–5 MB in the tested dataset), queries nearby settlements and labels the nearest one within 70 km as an estimate. It omits the inferred country when settlements in different countries are similarly close. This is not a political boundary database: the nearest city and country may be incorrect, especially in remote areas or near borders. Manual corrections and embedded location data have priority. Coordinates are never sent to an external geocoding service. Cached automatic estimates are hidden when the feature is disabled.
+
+Data attribution: [GeoNames](https://www.geonames.org/) geographical database, licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), packaged through [geonamescache](https://github.com/yaph/geonamescache). PiFrame derives its own local SQLite index and approximate distance estimates.
+
+## Signed code-only updates (experimental)
+
+Alpha.4's initial installation creates root-owned versioned application directories, an unprivileged web service and a dedicated privileged update worker. The worker independently verifies the Ed25519 signature, archive paths and every payload hash against the administrator-managed public key. Code is staged separately. After stopping the services, the updater snapshots the persistent configuration and SQLite database, switches the current-release symlink, restarts the services and checks the local health endpoint for the expected version. On failure it restores the prior version and state. A persistent journal supports recovery before the backend starts at the next boot. These transactions have been tested with simulated services, not yet with actual systemd on a Pi.
+
+Only code-only updates with an unchanged requirements.txt are accepted. OS dependencies, service definitions, installer scripts and the privileged updater itself cannot be changed through this web update mechanism. Such changes require a planned manual migration. Update installation is explicitly confirmed, never automatic. Old versions and internal snapshots currently remain on disk; monitor SD-card space. Internal snapshots contain credentials and remain restricted to the service account. No project signing key or signed stable release has been published yet.
 
 A maintainer with an existing trusted Ed25519 PEM private key can build a source-only update bundle:
 
@@ -82,7 +90,13 @@ A maintainer with an existing trusted Ed25519 PEM private key can build a source
 python tools/build_release.py --private-key /secure/path/release-key.pem --output PiFrame-update.zip
 ```
 
-Upload it in System → Signiertes Offline-Update prüfen on a test Pi configured with the matching trusted public key. Verification does not install code. Signed dependency bundles, atomic activation, health checks and rollback still need implementation and physical-device tests. Never publish private signing keys, personal device configuration, or backups.
+On an alpha.4 test installation, provision that key's matching **public** key separately:
+
+```sh
+sudo install -o root -g root -m 0644 /secure/path/release-public-key.pem /etc/piframe/update-public-key.pem
+```
+
+Use System → Signiertes Offline-Update prüfen for inspection without installation, or System → Update installieren to confirm installation of a newer signed package. With a published compatible stable GitHub release containing the signed `PiFrame-update.zip` asset, the same menu can download and install it. Do not trust a key supplied by the uploaded archive. Keep the private key offline; never publish private signing keys, personal device configuration, or backups. The actual release-signing workflow and physical-device acceptance tests are still pending.
 
 ## Proposed architecture
 
@@ -132,13 +146,14 @@ Ease of use is a release requirement, not an optional feature.
 - [ ] Define architecture and supported Raspberry Pi OS versions.
 - [x] Implement first alpha local playback, media indexing and authenticated administration.
 - [x] Add initial metadata extraction, configurable folder-name overlays and country flags from country metadata/manual overrides.
-- [ ] Add privacy-preserving optional reverse geocoding.
+- [x] Add privacy-preserving optional offline GPS location estimates.
 - [x] Add authenticated, read-only SMB indexing and on-demand photo playback with bounded optional cache.
 - [ ] Improve offline playback selection and NAS resilience on hardware.
 - [x] Add weekly software display scheduling and named profile management. Physical HDMI control still pending.
 - [x] Add initial MQTT integration and Home Assistant discovery; real broker integration tests pending.
 - [x] Add experimental installer, portable backup/restore, update discovery and signed archive verification, and automated tests.
-- [ ] Implement and test signed release installation, health checks and rollback.
+- [x] Implement signed code-only release installation, health checks and rollback; transaction tests with simulated services.
+- [ ] Validate signed installation and recovery on real systemd/ARM; manual rollback, cleanup and dependency migrations.
 - [ ] Test on real Raspberry Pi hardware and publish the first release.
 
 ## Deutsch

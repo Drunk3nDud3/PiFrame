@@ -33,17 +33,31 @@ fi
 id piframe >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/piframe --shell /usr/sbin/nologin piframe
 install -d -m 0755 /opt/piframe
 install -d -o piframe -g piframe -m 0700 /var/lib/piframe
-cp -R piframe /opt/piframe/
+VERSION=$(python3 -c 'from piframe import __version__; print(__version__)')
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || exit 1
+install -d -m 0755 "/opt/piframe/releases/$VERSION" /opt/piframe/updater
+cp -R piframe "/opt/piframe/releases/$VERSION/"
+install -m 0644 requirements.txt "/opt/piframe/releases/$VERSION/requirements.txt"
+ln -s "releases/$VERSION" /opt/piframe/current
+install -m 0644 deploy/updater_runner.py deploy/state_backup.py /opt/piframe/updater/
+install -m 0644 piframe/update.py /opt/piframe/updater/update_verify.py
+install -d -m 0770 -o root -g piframe /var/lib/piframe-update-inbox
+install -d -m 0755 -o root -g root /var/lib/piframe-update-status
+install -d -m 0755 -o root -g root /etc/piframe
+# The release public key is provisioned explicitly by the system administrator.
+for unit in piframe-update.path piframe-update.service piframe-update-recover.service; do
+  install -m 0644 "deploy/$unit" "/etc/systemd/system/$unit"
+done
 install -m 0644 requirements.txt /opt/piframe/requirements.txt
 python3 -m venv --system-site-packages /opt/piframe/venv
 /opt/piframe/venv/bin/pip install -r /opt/piframe/requirements.txt
 install -m 0644 deploy/piframe.service /etc/systemd/system/piframe.service
 # Generate the config as the service user; command outputs the one-time setup code locally.
-SETUP_CODE=$(cd /opt/piframe && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --setup-code)
+SETUP_CODE=$(cd /opt/piframe/current && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --setup-code)
 if "$KIOSK"; then
   id piframe-display >/dev/null 2>&1 || useradd --system --user-group --create-home --home-dir /var/lib/piframe-display --shell /usr/sbin/nologin piframe-display
-  install -d -m 0750 -o root -g piframe-display /etc/piframe
-  (cd /opt/piframe && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --kiosk-code) > /etc/piframe/kiosk-key
+  # The public verification key remains readable by the web service; the kiosk key has separate restricted permissions.
+  (cd /opt/piframe/current && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --kiosk-code) > /etc/piframe/kiosk-key
   printf "%s\n" "$KIOSK_MODE" >/etc/piframe/kiosk-mode
   chmod 0644 /etc/piframe/kiosk-mode
   chown root:piframe-display /etc/piframe/kiosk-key
@@ -51,7 +65,10 @@ if "$KIOSK"; then
   install -m 0755 deploy/kiosk.sh /usr/local/bin/piframe-kiosk
   install -m 0644 deploy/piframe-kiosk.service /etc/systemd/system/piframe-kiosk.service
 fi
+(cd /opt/piframe/current && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe.geo --data /var/lib/piframe) || echo "Offline place index deferred until first GPS image."
 systemctl daemon-reload
+systemctl enable --now piframe-update-recover.service
+systemctl enable --now piframe-update.path
 systemctl enable --now piframe.service
 if "$KIOSK"; then
   # The kiosk occupies local tty1. SSH and other virtual terminals remain available.
