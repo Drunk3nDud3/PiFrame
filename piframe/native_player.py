@@ -47,22 +47,35 @@ class LocalFrame:
             return json.loads(self.get("/api/frame"))
 
 def read_frames(client,out,finished):
-    current=None;payload=None
+    current=None;payload=None;retry_after=0
     while not finished.is_set():
+        delay=2
         try:
             state=client.snapshot()
             wanted=(state["current"],state["settings"]["quality"])
-            if state["display"] and wanted[0] and current!=wanted:
-                candidate=client.get("/media/"+wanted[0])
-                if len(candidate)>8*1024*1024:raise ValueError("Preview too large")
-                current=wanted;payload=candidate
+            if not wanted[0]:
+                # No selected photo: release the image and wait more quietly
+                # until the user adds a source or changes the selection.
+                current=None;payload=None;retry_after=0;delay=5
+            elif state["display"] and current!=wanted:
+                if time.monotonic()>=retry_after:
+                    try:
+                        candidate=client.get("/media/"+wanted[0])
+                        if len(candidate)>8*1024*1024:raise ValueError("Preview too large")
+                        current=wanted;payload=candidate;retry_after=0
+                    except (OSError,ValueError,RuntimeError):
+                        retry_after=time.monotonic()+15
+                if current!=wanted:
+                    state["overlay"]=[]
+                    state["frame_status"]="unavailable"
+                    state["frame_message"]="Bild momentan nicht verfügbar – PiFrame wartet auf die Quelle."
             item=(state,current,payload)
             try:out.get_nowait()
             except queue.Empty:pass
             out.put_nowait(item)
         except (OSError,ValueError,RuntimeError,KeyError):
-            pass
-        finished.wait(2)
+            delay=5
+        finished.wait(delay)
 
 @lru_cache(maxsize=32)
 def flag_pixels(flag,size):
@@ -108,10 +121,32 @@ def overlay_lines(pygame,state,max_width):
         if line:rows.append((icon,font.render(line,True,"white")))
     return rows
 
+def draw_waiting(pygame,screen,state):
+    width,height=screen.get_size()
+    title="PiFrame"
+    message=state.get("frame_message") or "Keine Bildquelle mit Fotos verbunden."
+    lines=[(title,True),(message,False)]
+    if state.get("frame_status") in ("no_sources","no_photos"):
+        lines.append(("Bitte Bildquelle im Webmenü einrichten.",False))
+    if state.get("setup_url"):lines.append((state["setup_url"],False))
+    font_size=max(14,min(26,width//28))
+    y=height//2-len(lines)*(font_size+12)//2
+    for line,large in lines:
+        size=font_size*2 if large else font_size
+        font=pygame.font.SysFont("DejaVu Sans",size,bold=large)
+        while size>12 and font.size(line)[0]>width-30:
+            size-=1;font=pygame.font.SysFont("DejaVu Sans",size,bold=large)
+        img=font.render(line,True,"white" if large else (180,180,180))
+        screen.blit(img,((width-img.get_width())//2,y))
+        y+=img.get_height()+12
+
 def draw(pygame,screen,state,image):
     screen.fill("black")
     if not state["display"]:return
     width,height=screen.get_size()
+    if image is None:
+        draw_waiting(pygame,screen,state)
+        return
     if image is not None:
         w,h=image.get_size()
         factor=(max if state["settings"]["fit"]=="cover" else min)(width/w,height/h)
@@ -157,13 +192,16 @@ def main():
             try:state,current,payload=q.get_nowait()
             except queue.Empty:
                 clock.tick(8);continue
-            if payload and image_key!=current:
+            if current is None:
+                image_key=None;image=None
+            elif payload and image_key!=current:
                 image=pygame.image.load(io.BytesIO(payload),"photo.jpg").convert()
                 image_key=current
             settings=state["settings"]
             visible=not settings["duration"] or state["elapsed"]<=settings["duration"]
             key=(current,state["display"],settings["fit"],settings["position"],settings["opacity"],
-                 settings["font_size"],visible,json.dumps(state["overlay"],ensure_ascii=False))
+                 settings["font_size"],visible,json.dumps(state["overlay"],ensure_ascii=False),
+                 state.get("setup_url"),state.get("frame_status"),state.get("frame_message"))
             if key!=previous_key:
                 draw(pygame,screen,state,image if state["current"] else None)
                 pygame.display.flip();previous_key=key

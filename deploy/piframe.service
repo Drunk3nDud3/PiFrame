@@ -3,6 +3,8 @@ Description=PiFrame web administration and image service
 After=network.target piframe-update-recover.service
 Requires=piframe-update-recover.service
 
+StartLimitIntervalSec=0
+
 [Service]
 Type=simple
 User=piframe
@@ -10,7 +12,7 @@ Group=piframe
 WorkingDirectory=/opt/piframe/current
 Environment=PIFRAME_DATA=/var/lib/piframe
 ExecStart=/opt/piframe/venv/bin/python -m piframe
-Restart=on-failure
+Restart=always
 RestartSec=3
 UMask=0077
 NoNewPrivileges=true

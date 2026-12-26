@@ -4,6 +4,8 @@ After=piframe.service systemd-user-sessions.service
 Wants=piframe.service
 Conflicts=getty@tty1.service
 
+StartLimitIntervalSec=0
+
 [Service]
 Type=simple
 User=piframe-display
@@ -15,7 +17,7 @@ TTYVHangup=yes
 TTYVTDisallocate=yes
 Environment=XDG_SESSION_TYPE=wayland
 ExecStart=/usr/local/bin/piframe-kiosk
-Restart=on-failure
+Restart=always
 RestartSec=5
 [Install]
 WantedBy=multi-user.target

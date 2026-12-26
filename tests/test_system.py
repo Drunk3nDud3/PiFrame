@@ -17,6 +17,8 @@ from piframe.source import identity,ident
 class SystemTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
+        from piframe.store import Store
+        Store(self.temp.name).change("setup_token","legacy-test-setup-token")
         self.app=create_app(self.temp.name)
         self.store=self.app.extensions["piframe_store"]
         self.engine=self.app.extensions["piframe_engine"]
@@ -110,7 +112,7 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(self.store.config()["sources"][0]["password"],"")
 
     @staticmethod
-    def bundle(key,version="0.1.0-alpha.5",tamper=False,unsafe=False):
+    def bundle(key,version="0.1.0-alpha.6",tamper=False,unsafe=False):
         files={"piframe/__init__.py":b"VERSION","piframe/__main__.py":b"CODE","requirements.txt":b"flask"}
         if unsafe:files["../escape.py"]=b"bad"
         manifest=json.dumps({"project":"PiFrame","schema":1,"version":version,

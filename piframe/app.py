@@ -1,4 +1,7 @@
 import hmac
+import ipaddress
+import socket
+from urllib.parse import urlsplit
 import io
 import logging
 import os
@@ -20,6 +23,7 @@ from . import __version__
 from .engine import Engine
 from .source import validate_source, identity
 from .store import Store
+from .network import setup_url
 from . import schedule, profiles, backup, update
 
 log = logging.getLogger(__name__)
@@ -55,8 +59,34 @@ def create_app(base=None, start_worker=False):
     throttle={}
     throttle_lock=Lock()
 
+    def password_protected(cfg=None):
+        cfg=cfg or store.config()
+        return bool(cfg["password_hash"] or cfg["setup_token"])
     def authenticated():
-        return bool(session.get("authenticated") and store.config()["password_hash"])
+        cfg=store.config()
+        if not password_protected(cfg):return True
+        return bool(cfg["password_hash"] and session.get("authenticated") and
+                    session.get("auth_epoch")==cfg["auth_epoch"])
+    def login_session():
+        session.clear()
+        session["authenticated"]=True
+        session["auth_epoch"]=store.config()["auth_epoch"]
+        session.permanent=True
+    def open_lan_request():
+        # Block public clients and unrelated Host values in password-free mode
+        # (including common DNS-rebinding attempts). Not a replacement for a firewall.
+        def lan_ip(value):
+            try:
+                addr=ipaddress.ip_address(value)
+                if isinstance(addr,ipaddress.IPv6Address) and addr.ipv4_mapped:
+                    addr=addr.ipv4_mapped
+                return addr.is_private or addr.is_loopback or addr.is_link_local
+            except (ValueError,TypeError):return False
+        if not lan_ip(request.remote_addr):return False
+        try:host=urlsplit("//"+request.host).hostname or ""
+        except ValueError:return False
+        name=socket.gethostname().lower().rstrip(".")
+        return lan_ip(host) or host.lower().rstrip(".") in {name,name+".local","localhost"}
     def local_player():
         # No proxy/X-Forwarded-For trust. Never expose a loopback proxy to untrusted clients.
         return request.remote_addr in ("127.0.0.1","::1") and not request.headers.get("X-Forwarded-For") and not request.headers.get("Forwarded")
@@ -82,9 +112,10 @@ def create_app(base=None, start_worker=False):
         return session["csrf"]
     @app.context_processor
     def context():
-        return {"version":__version__,"csrf":csrf, "authenticated":authenticated()}
+        return {"version":__version__,"csrf":csrf, "authenticated":authenticated(), "password_protected":password_protected()}
     @app.before_request
     def protect():
+        if not password_protected() and not open_lan_request():abort(403)
         if request.method=="POST":
             if request.path=="/system/restore":request.max_content_length=backup.MAX_BACKUP+64*1024
             if request.path in ("/system/verify-update","/system/install-update"):request.max_content_length=update.MAX_ARCHIVE+64*1024
@@ -113,7 +144,9 @@ def create_app(base=None, start_worker=False):
 
     @app.route("/setup",methods=["GET","POST"])
     def setup():
-        if store.config()["password_hash"]:
+        cfg=store.config()
+        if not password_protected(cfg):return redirect(url_for("dashboard"))
+        if cfg["password_hash"]:
             return redirect(url_for("login"))
         if request.method=="POST":
             rate_limit()
@@ -122,7 +155,7 @@ def create_app(base=None, start_worker=False):
             if not (12<=len(pwd)<=128) or pwd!=request.form.get("confirmation"):
                 flash("Passwort: mindestens 12 Zeichen, Bestätigung muss übereinstimmen.","error")
             elif store.enroll(token,generate_password_hash(pwd)):
-                session.clear();session["authenticated"]=True;session.permanent=True
+                login_session()
                 return redirect(url_for("source_edit",source_id="new"))
             else:
                 flash("Einrichtungscode ist ungültig.","error")
@@ -131,6 +164,7 @@ def create_app(base=None, start_worker=False):
     @app.route("/login",methods=["GET","POST"])
     def login():
         cfg=store.config()
+        if not password_protected(cfg):return redirect(url_for("dashboard"))
         if not cfg["password_hash"]:
             return redirect(url_for("setup"))
         if authenticated(): return redirect(url_for("dashboard"))
@@ -138,7 +172,7 @@ def create_app(base=None, start_worker=False):
             rate_limit()
             pwd=request.form.get("password","")
             if len(pwd)<=128 and check_password_hash(cfg["password_hash"],pwd):
-                session.clear(); session["authenticated"]=True; session.permanent=True
+                login_session()
                 return redirect(url_for("dashboard"))
             flash("Anmeldung fehlgeschlagen.","error")
         return render_template("auth.html",setup=False)
@@ -147,6 +181,41 @@ def create_app(base=None, start_worker=False):
     def logout():
         session.clear()
         return redirect(url_for("login"))
+
+    @app.route("/security",methods=["GET","POST"])
+    @admin_required
+    def security_settings():
+        cfg=store.config()
+        if request.method=="POST":
+            try:
+                action=choice(request.form.get("action"),["set_password","disable"])
+                old=cfg["password_hash"]
+                if old:
+                    rate_limit()
+                    supplied=request.form.get("current_password","")
+                    if len(supplied)>128 or not check_password_hash(old,supplied):
+                        raise ValueError("Current password invalid")
+                if action=="set_password":
+                    pwd=request.form.get("password","")
+                    if not (12<=len(pwd)<=128) or pwd!=request.form.get("confirmation"):
+                        raise ValueError("New password invalid")
+                    hashed=generate_password_hash(pwd)
+                else:
+                    if not old or request.form.get("confirm")!="on":
+                        raise ValueError("Disable not confirmed")
+                    hashed=""
+                with store.lock:
+                    current=store.config()
+                    if current["auth_epoch"]!=cfg["auth_epoch"] or current["password_hash"]!=old:
+                        raise ValueError("Settings changed concurrently")
+                    store.change_many({"password_hash":hashed,"setup_token":"","auth_epoch":secrets.token_hex(16)})
+                if hashed:login_session()
+                else:session.clear()
+                flash("Passwortschutz aktiviert." if hashed else "Passwortschutz deaktiviert. Alle Geräte im Heimnetz können PiFrame verwalten.","success")
+                return redirect(url_for("security_settings"))
+            except ValueError:
+                flash("Änderung nicht gespeichert. Aktuelles Passwort, Bestätigung und Mindestlänge (12 Zeichen) prüfen.","error")
+        return render_template("security.html",enabled=bool(cfg["password_hash"]))
 
     @app.get("/")
     @admin_required
@@ -483,7 +552,9 @@ def create_app(base=None, start_worker=False):
     @app.get("/api/frame")
     @player_required
     def frame_state():
-        return jsonify(engine.state())
+        state=engine.state()
+        if not state["current"]:state["setup_url"]=setup_url()
+        return jsonify(state)
     @app.post("/api/control")
     @admin_required
     def control():

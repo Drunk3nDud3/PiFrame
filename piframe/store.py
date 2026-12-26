@@ -20,6 +20,7 @@ DEFAULT = {
     "mqtt": {"enabled": False, "host": "", "port": 1883, "username": "",
              "password": "", "tls": False, "name": "PiFrame"},
     "password_hash": "",
+    "auth_epoch": "",
     "schedule": DEFAULT_SCHEDULE,
     "profiles": [],
 }
@@ -48,7 +49,8 @@ class Store:
         self._config_mtime = None
         if not self.config_path.exists():
             atomic_json(self.config_path, {**DEFAULT, "secret": secrets.token_hex(32),
-                                          "setup_token": secrets.token_urlsafe(24),
+                                          "setup_token": "",
+                                          "auth_epoch": secrets.token_hex(16),
                                           "kiosk_token": secrets.token_urlsafe(32),
                                           "device_id": secrets.token_hex(8)})
         if not self.config().get("kiosk_token"):
@@ -85,6 +87,8 @@ class Store:
                 cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
                 cfg.setdefault("schedule",copy.deepcopy(DEFAULT_SCHEDULE))
                 cfg.setdefault("profiles",[])
+                cfg.setdefault("auth_epoch","")
+                cfg.setdefault("setup_token","")
                 cfg.setdefault("update_check",{})
                 for key in ("settings", "mqtt"):
                     cfg[key] = {**DEFAULT[key], **cfg.get(key, {})}
@@ -119,9 +123,10 @@ class Store:
     def enroll(self, token, password_hash):
         with self.lock:
             cfg = self.config()
-            if cfg["password_hash"] or not secrets.compare_digest(cfg["setup_token"], token):
+            if cfg["password_hash"] or not cfg["setup_token"] or not secrets.compare_digest(cfg["setup_token"], token):
                 return False
             cfg["password_hash"] = password_hash
+            cfg["auth_epoch"] = secrets.token_hex(16)
             cfg["setup_token"] = ""
             cfg.pop("source",None)
             atomic_json(self.config_path, cfg)

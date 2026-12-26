@@ -2,7 +2,7 @@
 
 A self-hosted digital network photo frame for Raspberry Pi, designed to be managed entirely through a responsive web interface. PiFrame is intended to run locally without a mandatory cloud account or subscription.
 
-**Project status:** 0.1.0-alpha.4 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
+**Project status:** 0.1.0-alpha.5 development snapshot. The core application is implemented and covered by automated backend tests, but a stable installation/release has not yet been validated on Raspberry Pi hardware or a real NAS. Do not treat this alpha as production-ready.
 
 ## Try the development snapshot
 
@@ -12,17 +12,30 @@ Run locally on a development computer with Python 3.11+:
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
-python -m piframe --setup-code
 python -m piframe --host 127.0.0.1 --port 8080
 ```
 
-Open `http://127.0.0.1:8080/`, enter the one-time setup code and create an administrator password of at least 12 characters. The setup page then offers an SMB/NAS connection test and the local demo photo folder (`data/local`). Use a dedicated read-only NAS account; enter its credentials directly in the web interface. Credentials are persisted in a local mode-0600 configuration file, not in GitHub or browser responses. They are **not encrypted at rest** in this alpha; protect the Pi's filesystem and backups. SMB signing is required; encryption is requested by default. SMB1 is not supported. Use SMB3 on the NAS.
+Open `http://127.0.0.1:8080/`. On a fresh installation the web menu is available on the trusted LAN without enrollment or password. Configure an SMB/NAS source or use the local photo folder (`data/local`). Optionally enable a password of at least 12 characters under System → Zugriffsschutz. Existing protected installations remain protected. Use a dedicated read-only NAS account; enter its credentials directly in the web interface. Credentials are persisted in a local mode-0600 configuration file, not in GitHub or browser responses. They are **not encrypted at rest** in this alpha; protect the Pi's filesystem and backups. SMB signing is required; encryption is requested by default. SMB1 is not supported. Use SMB3 on the NAS.
 
-For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer is `sudo bash install.sh` (backend) or `sudo bash install.sh --kiosk-lite` (experimental lightweight SDL viewer without Chromium, recommended for older Pi models) or `sudo bash install.sh --kiosk` (experimental Cage/Chromium kiosk on tty1). Run only on a fresh test system after reviewing the script. It does not replace an existing installation. Alpha.4 introduces a versioned installation layout and a signed code-only update service; earlier alpha layouts require a fresh test installation or an administrator-managed migration with backups. No signing key or stable release is published yet. The optional kiosk service has not been tested on physical Pi hardware. A trusted local network is required; do not make port 8080 public. For remote administration over untrusted networks use a VPN/HTTPS setup instead. Keep NAS and MQTT access restricted to the minimum required privileges.
+## Install on Raspberry Pi OS Lite
 
-### Implemented in alpha.4
+> Development alpha only. Test on a fresh Raspberry Pi OS Lite (Debian 13/Trixie) system; actual HDMI startup and installation still require Raspberry Pi validation.
 
-- One-time setup and authenticated web administration, CSRF protection.
+Download the complete source archive from the [development branch](https://github.com/Drunk3nDud3/PiFrame/tree/development/alpha-1), extract it, review the installer, then run **one installation command** from that directory:
+
+```sh
+sudo bash install.sh
+```
+
+The default installs both the web service and lightweight HDMI player (SDL/Pygame under Cage), sets up local system accounts and systemd services, initializes persistent data and enables automatic restart at boot. No Chromium, desktop login or manual application launch is required. Optional arguments: `--headless` (web service only), `--kiosk` (Chromium HDMI viewer), `--kiosk-lite` (same as default).
+
+The installer checks OS, architecture, a running systemd and free storage; refuses to overwrite an existing or partial installation; installs dependencies; checks the backend health endpoint and prints local web addresses. Use the printed address at port 8080 to add NAS sources, optionally enable a password, and configure the frame. The empty HDMI screen displays a useful setup message and the local web address. After reboot, settings persist and the services start automatically. If NAS connectivity is delayed at boot, failed sources are retried about once a minute without re-indexing healthy sources before their configured full scan.
+
+The first versioned download and hardware acceptance tests are still pending. Never expose port 8080 to the public internet. In password-free mode PiFrame accepts local/private client addresses and local IP/hostname Host headers; this is not a network firewall. Anyone in the trusted LAN can administer PiFrame and view its photos until password protection is enabled. Use a dedicated read-only NAS account and HTTPS/VPN for untrusted connections.
+
+### Implemented in alpha.5
+
+- Fresh installations have optional password protection (default off) and no enrollment step. Password changes require the current password and invalidate prior administration sessions. CSRF protection is always active; the dedicated local kiosk key continues to work independently.
 - Up to 32 independently named read-only local/SMB sources, each with its own server, share, subfolder and account, connection test, activation toggle and recursive background index. Select any combination of active sources in the dashboard. A failed scan of one source does not discard other sources' index or the last completed index of the failed source.
 - Favorites stored in SQLite; mark from the dashboard or photo detail, browse or play only favorites across the currently selected sources. Removing the source never deletes the originals.
 - NAS images read only when requested, downscaled after import, optional 0–512 MB bounded preview cache (default 32 MB).
@@ -35,9 +48,10 @@ For Raspberry Pi OS Lite (Debian 13/Trixie), the experimental initial installer 
 - Named display profiles (up to 24): snapshot and restore playback, source selection, favorites and overlay appearance.
 - System menu with available disk space, temperature where supported, index count and load average; manual stable-release lookup, signed online/offline code-only installation, update status, health check, automatic rollback and interrupted-update recovery on boot.
 - Portable JSON backup/restore for source definitions, playback settings, schedules, profiles, favorites and manual metadata. Passwords, session/kiosk secrets, MQTT credentials and photographs are deliberately excluded. Restored SMB sources without matching existing credentials are disabled until re-enrolled.
+- Default lightweight HDMI autostart, automatic process restarts, local backend readiness check, clear empty/no-source/failed-source screen and delayed NAS recovery. No media retrieval while there is no selected photo.
 - Initial installer and systemd service templates; automated tests via `python -m unittest discover -s tests -v`.
 
-The UI is German in alpha. English translations, HEIC/video, physical display power, manual rollback, dependency-changing updates and full ARM32/ARM64 hardware validation remain planned. Thirty-one backend/SDL dummy-display tests passed locally, including signed update activation and rollback with simulated services. Browser screenshots, real NAS/MQTT, native HDMI and hardware acceptance tests are still pending. Raspberry Pi 3-class / 1 GB is the initial low-power target; Pi Zero 2 W and other 512 MB systems are experimental, and original ARMv6 Pi/Zero compatibility is not promised.
+The UI is German in alpha. English translations, HEIC/video, physical display power, manual rollback, dependency-changing updates and full ARM32/ARM64 hardware validation remain planned. Thirty-eight backend/SDL dummy-display tests passed locally, including signed update activation and rollback with simulated services. Browser screenshots, real NAS/MQTT, native HDMI and hardware acceptance tests are still pending. Raspberry Pi 3-class / 1 GB is the initial low-power target; Pi Zero 2 W and other 512 MB systems are experimental, and original ARMv6 Pi/Zero compatibility is not promised.
 
 ## Planned features and long-term scope
 
@@ -59,7 +73,7 @@ The UI is German in alpha. English translations, HEIC/video, physical display po
 - On-this-day photo selection and album-specific display profiles.
 
 ### Web administration
-- Password-protected responsive dashboard, playback preview and remote controls.
+- Responsive dashboard with optional password protection, playback preview and remote controls.
 - Management for albums, data sources, metadata, overlay style, schedules and display profiles.
 - Backup/restore, synchronization, system status and update management.
 - Optional two-factor authentication and multilingual interface (English/German planned).
@@ -90,7 +104,7 @@ A maintainer with an existing trusted Ed25519 PEM private key can build a source
 python tools/build_release.py --private-key /secure/path/release-key.pem --output PiFrame-update.zip
 ```
 
-On an alpha.4 test installation, provision that key's matching **public** key separately:
+On an alpha.4 or newer test installation, provision that key's matching **public** key separately:
 
 ```sh
 sudo install -o root -g root -m 0644 /secure/path/release-public-key.pem /etc/piframe/update-public-key.pem
@@ -113,8 +127,8 @@ Ease of use is a release requirement, not an optional feature.
 ### First installation
 - Provide a versioned release archive containing an installer and a published SHA-256 checksum. Document a straightforward download, checksum verification and installation workflow.
 - Target a fresh supported Raspberry Pi OS installation. The interactive installer checks hardware, OS, free storage and prerequisites; installs dependencies; creates an unprivileged service account; configures systemd and kiosk autostart; and generates device-local secrets.
-- The installer must be safe to run again, avoid changing unrelated services, and fail with useful diagnostics.
-- The initial setup wizard is served on the local network and requires secure admin enrollment (no shared default password). Configure photo folders, optional SMB/NAS access, language, display and optional MQTT from the browser.
+- The initial installer refuses to overwrite existing/partial installations. It should avoid changing unrelated services and fail with useful diagnostics; guided recovery from partial installation is still planned.
+- Initial setup is served on the trusted local network without mandatory enrollment or a default password. The administrator may enable a password from the web menu. Configure photo folders, optional SMB/NAS access, language, display and optional MQTT from the browser.
 - Show the local web address at the end of installation. After initial setup, normal operation should not require SSH, shell commands or manual configuration editing.
 
 ### Updates from the web interface
@@ -144,7 +158,8 @@ Ease of use is a release requirement, not an optional feature.
 ## Roadmap
 
 - [ ] Define architecture and supported Raspberry Pi OS versions.
-- [x] Implement first alpha local playback, media indexing and authenticated administration.
+- [x] Implement first alpha local playback, media indexing and optional password-protected administration.
+- [x] Default lightweight frame autostart, empty frame status and background retry of failed NAS sources.
 - [x] Add initial metadata extraction, configurable folder-name overlays and country flags from country metadata/manual overrides.
 - [x] Add privacy-preserving optional offline GPS location estimates.
 - [x] Add authenticated, read-only SMB indexing and on-demand photo playback with bounded optional cache.
@@ -158,7 +173,19 @@ Ease of use is a release requirement, not an optional feature.
 
 ## Deutsch
 
-PiFrame soll aus einem Raspberry Pi einen digitalen Netzwerk-Bilderrahmen machen. Einstellungen, Fotos, Metadaten, Länderflaggen, Ordnernamen, Alben, Zeitsteuerung und die Home-Assistant-Anbindung sollen über ein zentrales Webmenü konfigurierbar sein. Die erste Alpha-Version unterstützt bereits den lesenden Zugriff auf mehrere SMB-Freigaben verschiedener NAS-Server mit getrennten Zugangsdaten, kombinierbarer Quellenauswahl und Favoriten. Bilddateien werden bei Bedarf vom NAS gelesen, nicht vollständig auf den Raspberry kopiert. Alle übrigen Ziele sind oben nach Entwicklungsstand dokumentiert.
+PiFrame macht aus einem Raspberry Pi einen digitalen Netzwerk-Bilderrahmen. Die Bilder werden bei Bedarf vom NAS gelesen und nicht vollständig auf die SD-Karte kopiert. Mehrere NAS-Server und Ordner, Favoriten, Bildinformationen, Länderflaggen, Zeitsteuerung und Home Assistant lassen sich über die Weboberfläche konfigurieren.
+
+### Einfache Installation (Alpha-Test)
+
+1. Raspberry Pi OS Lite (Trixie) auf eine SD-Karte schreiben. HDMI-Monitor und Netzwerk verbinden.
+2. Den vollständigen PiFrame-Quellcode aus dem Entwicklungszweig herunterladen und entpacken. Nach Prüfung des Installers einmal `sudo bash install.sh` im PiFrame-Verzeichnis ausführen.
+3. Die vom Installer angezeigte Webadresse im Browser öffnen. **Es ist kein Passwort und kein Einrichtungscode nötig.**
+4. Unter **Bildquelle** NAS-Server, Freigaben, Ordner und NAS-Anmeldedaten einrichten. Bilder, Zeitplan, Favoriten, Metadaten und Home Assistant werden im Webmenü eingestellt.
+5. Optional unter **System → Zugriffsschutz** ein Verwaltungspasswort festlegen.
+
+Bei jedem Neustart starten Webverwaltung und HDMI-Bilderrahmen automatisch. Solange keine Bildquelle mit Fotos verbunden ist, zeigt PiFrame einen Hinweis und die Webadresse an und wartet ohne erfolglose Bildabrufe. Die Diashow startet automatisch, sobald Bilder verfügbar sind. Der HDMI-Ausgang bleibt bei einem aktiven Zeitplan außerhalb der Anzeigezeit schwarz.
+
+**Achtung:** Im ungeschützten Modus können alle Geräte im Heimnetz PiFrame verwalten und Fotos ansehen. Keine Portfreigabe im Router einrichten. Auf echter Raspberry-Pi-Hardware müssen Installer, HDMI-Start und Neustart noch erprobt werden; dies ist keine stabile Veröffentlichung.
 
 ## License
 

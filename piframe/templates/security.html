@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Zugriffsschutz · PiFrame{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>Zugriffsschutz</h1></div><a class="button secondary" href="{{ url_for('system_settings') }}">Zurück zum System</a></div>
+<section class="card form">
+<h2>{{ "Passwort ändern" if enabled else "Passwortschutz aktivieren" }}</h2>
+<p>{{ "Die Webverwaltung benötigt eine Anmeldung. Der HDMI-Bilderrahmen startet weiterhin automatisch." if enabled else "Die Webverwaltung ist aktuell für alle Geräte in deinem Heimnetz erreichbar." }}</p>
+<p class="notice">PiFrame ist für ein vertrauenswürdiges Heimnetz vorgesehen. Port 8080 nicht im Internet freigeben. Für Zugriffe über unsichere Netze VPN oder HTTPS einsetzen.</p>
+<form method="post" class="form">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+{% if enabled %}<label>Aktuelles Passwort<input type="password" name="current_password" maxlength="128" autocomplete="current-password" required></label>{% endif %}
+<label>Neues Passwort<input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<label>Neues Passwort bestätigen<input type="password" name="confirmation" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<button name="action" value="set_password">{{ "Passwort ändern" if enabled else "Passwortschutz aktivieren" }}</button>
+</form>
+{% if enabled %}
+<h2>Passwortschutz deaktivieren</h2>
+<p>Danach können alle Geräte im Heimnetz die Einstellungen verwalten.</p>
+<form method="post" class="form">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+<label>Aktuelles Passwort<input type="password" name="current_password" maxlength="128" autocomplete="current-password" required></label>
+<label class="check"><input type="checkbox" name="confirm" required>Ich möchte die Webverwaltung ohne Anmeldung erreichbar machen.</label>
+<button class="secondary" name="action" value="disable">Passwortschutz deaktivieren</button>
+</form>{% endif %}
+</section>
+{% endblock %}

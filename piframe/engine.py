@@ -43,10 +43,16 @@ class Engine:
     def source(self,config=None):
         return Source(self.store.base/"local",config or self.store.config()["source"])
 
-    def scan(self):
+    def scan(self,failed_only=False):
         with self.lock:
             if self.scanning: return False
             configs=self.sources()
+            if failed_only:
+                configs=[cfg for cfg in configs if self.source_status.get(cfg["id"],{}).get("state")=="error"]
+                if not configs:return False
+            if not configs:
+                self.scan_status={"state":"idle","count":0,"message":"Keine aktiven Bildquellen."}
+                return False
             self.scanning=True
             self.scan_status={"state":"running","count":0,"message":""}
         threading.Thread(target=self._scan,args=(configs,),daemon=True).start()
@@ -82,8 +88,10 @@ class Engine:
                     with self.lock:self.source_status[source_id]={"state":"error","count":self.store.count([identity(cfg)])}
         finally:
             with self.lock:
+                active=self.sources()
+                errors=sum(self.source_status.get(s["id"],{}).get("state")=="error" for s in active)
                 self.scan_status={"state":"error" if errors else "ready",
-                    "count":self.store.count([identity(s) for s in self.sources()]),
+                    "count":self.store.count([identity(s) for s in active]),
                     "message":"Mindestens eine Quelle nicht erreichbar; vorhandene Fotos bleiben im Index." if errors else "",
                     "last_scan":datetime.now(timezone.utc).isoformat()}
                 self.scanning=False
@@ -96,12 +104,21 @@ class Engine:
             if self.scanning:self.rescan=True
             else:self.scan()
 
-    def start_background(self):
+    def start_background(self,retry_seconds=60):
+        # Boot immediately even when Wi-Fi / SMB is still coming online. Retry
+        # only failed sources between the normal full re-index cycles.
         def loop():
+            next_full=0
             while not self.closed.is_set():
-                self.scan()
-                self.wake.wait(self.store.config()["settings"]["scan_minutes"]*60)
-                self.wake.clear()
+                now=time.monotonic()
+                interval=self.store.config()["settings"]["scan_minutes"]*60
+                if now>=next_full:
+                    if self.scan():next_full=now+interval
+                else:self.scan(failed_only=True)
+                delay=min(retry_seconds,max(1,next_full-now)) if next_full>now else retry_seconds
+                if self.wake.wait(delay):
+                    self.wake.clear()
+                    next_full=0
         threading.Thread(target=loop,daemon=True,name="index-scheduler").start()
 
     def _refresh(self):
@@ -162,7 +179,22 @@ class Engine:
                             photo["meta"]={**automatic,**photo["manual"]}
                 photo["source_name"]=next((s["name"] for s in self.sources() if identity(s)==photo["source"]),"")
             next_id=self.playlist[(self.index+1)%len(self.playlist)] if self.playlist else None
+            frame_status="ready";frame_message=""
+            if not current:
+                selected=self.sources(selected=True)
+                states={self.source_status.get(s["id"],{}).get("state","idle") for s in selected}
+                if not selected:
+                    frame_status="no_sources";frame_message="Keine Bildquellen verbunden."
+                elif "running" in states or self.scanning and "idle" in states:
+                    frame_status="scanning";frame_message="Bilder werden eingelesen …"
+                elif "error" in states:
+                    frame_status="unavailable";frame_message="Bildquelle nicht erreichbar – PiFrame versucht es erneut."
+                elif settings["favorites_only"] or settings["album"]:
+                    frame_status="empty_selection";frame_message="Keine Bilder in der aktuellen Auswahl."
+                else:
+                    frame_status="no_photos";frame_message="Keine Bildquelle mit Fotos verbunden."
             return {"display":self.display,"playing":self.playing,"count":len(self.playlist),
+                    "frame_status":frame_status,"frame_message":frame_message,
                     "schedule_enabled":schedule_enabled,"schedule_override":self.schedule_override is not None,
                     "current":photo["id"] if photo else None,"next":next_id,
                     "favorite":bool(photo and photo["favorite"]),

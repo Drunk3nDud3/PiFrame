@@ -2,6 +2,7 @@
 {% block title %}Übersicht · PiFrame{% endblock %}
 {% block content %}
 <div class="heading"><div><p class="eyebrow">Bilderrahmen</p><h1>Übersicht</h1></div><a class="button secondary" href="{{ url_for('source_settings') }}">Bildquelle konfigurieren</a></div>
+{% if not password_protected %}<p class="notice">Die Webverwaltung ist ohne Passwort im Heimnetz erreichbar. <a href="{{ url_for('security_settings') }}">Passwortschutz einrichten</a></p>{% endif %}
 <section class="stats">
 <div class="card"><span class="muted">Fotos in der Wiedergabe</span><strong id="photo-count">{{ state.count }}</strong></div>
 <div class="card"><span class="muted">Bildquelle</span><strong>{{ sources|length }} Quellen</strong></div>

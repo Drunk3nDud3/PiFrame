@@ -2,16 +2,31 @@
 # Initial install only. Existing installations are not overwritten.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-KIOSK=false
-KIOSK_MODE=browser
+KIOSK=true
+KIOSK_MODE=lite
+usage() {
+  cat <<'HELP'
+PiFrame – first installation on Raspberry Pi OS Lite (Trixie)
+  sudo bash install.sh                 HDMI frame + web administration (lightweight, default)
+  sudo bash install.sh --headless      web administration only
+  sudo bash install.sh --kiosk         Chromium HDMI viewer instead of lightweight viewer
+  sudo bash install.sh --kiosk-lite    same as default
+The chosen services start automatically on every boot.
+HELP
+}
+if [[ $# -gt 1 ]]; then usage >&2; exit 2; fi
 case "${1:-}" in
-  "") ;;
-  --kiosk) KIOSK=true ;;
-  --kiosk-lite) KIOSK=true; KIOSK_MODE=lite ;;
-  *) echo "Usage: sudo bash install.sh [--kiosk | --kiosk-lite]" >&2; exit 2 ;;
+  ""|--kiosk-lite) ;;
+  --kiosk|--kiosk-browser) KIOSK_MODE=browser ;;
+  --headless) KIOSK=false ;;
+  --help|-h) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
 esac
 [[ $EUID -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 [[ -r /etc/os-release ]] || exit 1
+[[ -d /run/systemd/system ]] || { echo "A running systemd system is required." >&2; exit 1; }
+[[ -f piframe/__init__.py && -f requirements.txt && -f deploy/piframe.service ]] || { echo "Download and extract the complete PiFrame source archive first." >&2; exit 1; }
+
 source /etc/os-release
 [[ "${VERSION_CODENAME:-}" == "trixie" ]] || { echo "Alpha targets Raspberry Pi OS / Debian 13 (Trixie)." >&2; exit 1; }
 [[ "$(dpkg --print-architecture)" =~ ^(armhf|arm64|amd64)$ ]] || { echo "Unsupported architecture." >&2; exit 1; }
@@ -19,6 +34,11 @@ if [[ -e /opt/piframe || -e /var/lib/piframe/config.json || -e /etc/systemd/syst
   echo "An installation or partial installation already exists. No files have been overwritten. See docs." >&2
   exit 1
 fi
+AVAILABLE_KB=$(df -Pk /opt | awk 'NR==2 {print $4}')
+MIN_KB=2097152
+if "$KIOSK" && [[ "$KIOSK_MODE" == browser ]]; then MIN_KB=3145728; fi
+[[ "$AVAILABLE_KB" =~ ^[0-9]+$ && "$AVAILABLE_KB" -ge "$MIN_KB" ]] || { echo "Not enough free storage in /opt (2 GB, or 3 GB for Chromium, required)." >&2; exit 1; }
+trap 'echo "PiFrame installation failed at line $LINENO. Run journalctl -u piframe.service -u piframe-kiosk.service for diagnostics. Existing data will not be overwritten on retry." >&2' ERR
 echo "Installing PiFrame dependencies (internet access required)..."
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-dev build-essential pkg-config libjpeg-dev zlib1g-dev libffi-dev libssl-dev python3-cryptography python3-cffi curl ca-certificates
@@ -52,11 +72,12 @@ install -m 0644 requirements.txt /opt/piframe/requirements.txt
 python3 -m venv --system-site-packages /opt/piframe/venv
 /opt/piframe/venv/bin/pip install -r /opt/piframe/requirements.txt
 install -m 0644 deploy/piframe.service /etc/systemd/system/piframe.service
-# Generate the config as the service user; command outputs the one-time setup code locally.
-SETUP_CODE=$(cd /opt/piframe/current && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --setup-code)
+# Initialise local configuration as the service user, without requiring an admin password.
+(cd /opt/piframe/current && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --init)
 if "$KIOSK"; then
   id piframe-display >/dev/null 2>&1 || useradd --system --user-group --create-home --home-dir /var/lib/piframe-display --shell /usr/sbin/nologin piframe-display
   # The public verification key remains readable by the web service; the kiosk key has separate restricted permissions.
+  install -m 0640 -o root -g piframe-display /dev/null /etc/piframe/kiosk-key
   (cd /opt/piframe/current && /usr/sbin/runuser -u piframe -- /opt/piframe/venv/bin/python -m piframe --data /var/lib/piframe --kiosk-code) > /etc/piframe/kiosk-key
   printf "%s\n" "$KIOSK_MODE" >/etc/piframe/kiosk-mode
   chmod 0644 /etc/piframe/kiosk-mode
@@ -70,12 +91,28 @@ systemctl daemon-reload
 systemctl enable --now piframe-update-recover.service
 systemctl enable --now piframe-update.path
 systemctl enable --now piframe.service
+READY=false
+for attempt in {1..30}; do
+  if curl --noproxy '*' --silent --fail --connect-timeout 2 --max-time 3 http://127.0.0.1:8080/healthz >/dev/null; then READY=true; break; fi
+  sleep 2
+done
+"$READY" || { echo "PiFrame backend did not become ready; inspect journalctl -u piframe.service." >&2; exit 1; }
 if "$KIOSK"; then
   # The kiosk occupies local tty1. SSH and other virtual terminals remain available.
   systemctl enable --now piframe-kiosk.service
 fi
-echo "PiFrame installed."
-echo "Open http://$(hostname -I | awk '{print $1}'):8080/ in a browser on your trusted LAN."
-echo "One-time setup code:"
-printf "%s\n" "$SETUP_CODE"
-echo "Keep the setup code private. Create your administrator password and configure your NAS."
+echo
+echo "PiFrame backend installed and responding."
+echo "Web administration (trusted LAN only):"
+for address in $(hostname -I); do
+  [[ "$address" == *:* ]] || printf '  http://%s:8080/\n' "$address"
+done
+echo "  http://$(hostname):8080/ (if hostname resolution is available)"
+echo "Open the web menu to select your NAS and configure PiFrame."
+echo "No administrator password is required initially. Set one under System > Zugriffsschutz."
+echo "PiFrame starts automatically on every boot; only the initial installation needs SSH."
+if "$KIOSK"; then
+  echo "HDMI kiosk ($KIOSK_MODE) enabled on tty1. Confirm image output on the attached display."
+else
+  echo "Headless mode: HDMI kiosk not installed."
+fi

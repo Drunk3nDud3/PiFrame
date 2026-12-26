@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.5 — development snapshot
+
+- Initial installer now defaults to lightweight HDMI kiosk and automatic boot startup. Headless/Chromium remain explicit choices. Checks free space and backend readiness.
+- Fresh web administration opens without enrollment or password on a trusted LAN. Optional password enable/change/disable in System → Zugriffsschutz, existing password protection retained, CSRF always active, old sessions revoked on password change.
+- Idle HDMI frame shows meaningful no-source/no-photo/failed-source messages and the web address rather than polling for a nonexistent image.
+- Background NAS retry about once per minute for failed sources; no rapid repeated media loads. Healthy sources remain on the configured re-index interval.
+- 38 automated tests passed; live Pi/systemd/NAS/HDMI tests still pending.
+
 ## 0.1.0-alpha.4 — development snapshot
 
 - Optional offline GPS location estimates using a streaming GeoNames city-index import. Approximate place and country labels, with uncertain border countries suppressed; no GPS data sent to third parties.

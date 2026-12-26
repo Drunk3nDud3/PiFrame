@@ -17,6 +17,8 @@ from piframe.mqtt import Bridge
 class PiFrameTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
+        from piframe.store import Store
+        Store(self.temp.name).change("setup_token","legacy-test-setup-token")
         self.app=create_app(self.temp.name)
         self.app.testing=True
         self.client=self.app.test_client()

@@ -5,12 +5,12 @@ function hide(){images.forEach(i=>i.classList.remove("visible"));overlay.hidden=
 function show(s){
  last=s;
  if(!s.display){hide();return;}
- if(!s.current){hide();empty.hidden=false;empty.textContent="PiFrame wartet auf Bilder.";return;}
+ if(!s.current){hide();empty.hidden=false;empty.textContent=(s.frame_message||"Keine Bildquelle mit Fotos verbunden.")+(s.frame_status==="no_sources"||s.frame_status==="no_photos"?" Bitte Bildquelle im Webmenü einrichten.":"")+(s.setup_url?" "+s.setup_url:"");return;}
  images.forEach(i=>i.style.objectFit=s.settings.fit);
  if(shown!==s.current && pending!==s.current && Date.now()>retry){
    const id=s.current,target=images[1-active];pending=id;
    target.onload=()=>{if(pending!==id)return;pending=null;if(!last?.display||last.current!==id)return;images[active].classList.remove("visible");target.classList.add("visible");active=1-active;shown=id;empty.hidden=true;};
-   target.onerror=()=>{if(pending===id){pending=null;retry=Date.now()+5000;if(!shown){empty.hidden=false;empty.textContent="NAS-Bild momentan nicht verfügbar.";}}};
+   target.onerror=()=>{if(pending===id){pending=null;retry=Date.now()+15000;if(!shown){empty.hidden=false;empty.textContent="Bild momentan nicht verfügbar – PiFrame wartet auf die Quelle.";}}};
    target.src="/media/"+id;
  }
  const visible=shown===s.current && s.settings.overlay && s.overlay.length && (!s.settings.duration||s.elapsed<=s.settings.duration);
@@ -22,4 +22,5 @@ function show(s){
  }
 }
 async function poll(){if(fetching)return;fetching=true;try{const r=await fetch("/api/frame",{cache:"no-store"});if(r.ok)show(await r.json());else throw Error();}catch(e){if(!shown){empty.hidden=false;empty.textContent="Warte auf Verbindung zu PiFrame …";}}finally{fetching=false;}}
-poll();setInterval(poll,2000);
+async function tick(){await poll();setTimeout(tick,last&&!last.current?5000:2000);}
+tick();
